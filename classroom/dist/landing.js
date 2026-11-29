@@ -4,6 +4,10 @@
   const landing = $('landing');
   const workbench = $('workbench-shell');
   const resume = $('landing-resume');
+  const developerDialog = $('developer-dialog');
+  const developerLesson = $('developer-lesson');
+  const developerScenario = $('developer-scenario');
+  let developerProfile = {};
   const inputButtons = { A: $('landing-input-a'), B: $('landing-input-b') };
   const output = $('landing-output');
   const circuit = Circuit.compile([
@@ -50,6 +54,10 @@
 
   function renderRoute() {
     const opening = location.hash === '#workbench';
+    if (!opening && learnerSession) {
+      if (developerDialog.open) developerDialog.close();
+      leaveDeveloperMode();
+    }
     resume.textContent = saved[courseLevel().id] || Object.keys(completed).length ? '继续学习' : '开始学习';
     if (opening === !workbench.hidden) return;
     workbench.hidden = !opening;
@@ -74,6 +82,75 @@
     location.hash = 'workbench';
     renderRoute();
   }
+
+  function showDeveloperScenarios() {
+    const lesson = Game.levels.find(item => item.id === developerLesson.value);
+    const availability = {
+      saved: Boolean(developerProfile.saved?.[lesson.id]),
+      initial: true,
+      example: !lesson.drill,
+      incorrect: Object.hasOwn(Game.beginnerGuides, lesson.id)
+    };
+    for (const option of developerScenario.options) {
+      option.hidden = option.disabled = !availability[option.value];
+    }
+    developerScenario.value = availability.saved ? 'saved' : 'initial';
+  }
+
+  async function showDeveloperTools() {
+    if (learnerSession) {
+      persist();
+      developerProfile = currentProfile(level.id);
+    } else developerProfile = await readDeveloperProfile();
+    developerLesson.value = developerProfile.last || 'nand';
+    if (!developerLesson.value) developerLesson.value = 'nand';
+    showDeveloperScenarios();
+    if (!developerDialog.open) developerDialog.showModal();
+  }
+
+  for (const lesson of Game.levels) {
+    const option = document.createElement('option');
+    option.value = lesson.id;
+    option.textContent = (lesson.chapter ? lesson.chapter + ' · ' : '') + lesson.title;
+    developerLesson.append(option);
+  }
+  developerLesson.onchange = showDeveloperScenarios;
+  $('landing-developer').onclick = $('developer-reopen').onclick = showDeveloperTools;
+  $('developer-close').onclick = () => developerDialog.close();
+  $('developer-exit').onclick = () => {
+    leaveDeveloperMode();
+    $('title').focus({ preventScroll: true });
+  };
+  $('developer-form').onsubmit = event => {
+    event.preventDefault();
+    const entering = !learnerSession;
+    try {
+      enterDeveloperMode(developerProfile);
+      openDeveloperLesson(developerLesson.value, developerScenario.value);
+      developerDialog.close();
+      enterWorkbench();
+      $('fit').click();
+      $('title').focus({ preventScroll: true });
+    } catch (error) {
+      if (entering) leaveDeveloperMode();
+      notify('测试关卡载入失败：' + error.message);
+    }
+  };
+  $('developer-reset').onclick = () => {
+    if (!confirm('清空测试模式中的电路、元件和通关记录？')) return;
+    try {
+      developerProfile = {};
+      if (learnerSession) {
+        applyWorkbenchProfile(developerProfile);
+        openDeveloperLesson('nand', 'initial');
+      } else writeDeveloperProfile(developerProfile);
+      developerLesson.value = 'nand';
+      showDeveloperScenarios();
+      notify('测试进度已重置。');
+    } catch (error) {
+      notify('测试进度重置失败：' + error.message);
+    }
+  };
 
   $('tutorial-start-practice').onclick = async () => {
     await workbenchReady;
@@ -110,7 +187,7 @@
       enterWorkbench();
       $('workshop').click();
     };
-    for (const id of ['landing-enter','landing-resume','landing-build','landing-route','landing-lab','landing-workshop']) {
+    for (const id of ['landing-enter','landing-resume','landing-build','landing-route','landing-lab','landing-workshop','landing-developer']) {
       $(id).disabled = false;
     }
   });

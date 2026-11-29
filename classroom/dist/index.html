@@ -91,6 +91,7 @@
       </button>
     </section>
   </main>
+  <footer class="landing-footer"><button id="landing-developer" type="button" disabled>开发者工具</button></footer>
 </div>
 <div id="workbench-shell" hidden>
 <header class="topbar">
@@ -108,6 +109,11 @@
     <input id="file" type="file" accept=".json" hidden>
   </div>
 </header>
+<div id="developer-bar" hidden>
+  <strong>测试模式</strong>
+  <button id="developer-reopen" type="button">测试选关</button>
+  <button id="developer-exit" type="button">退出测试模式</button>
+</div>
 <div class="layout">
   <aside class="monitor" aria-label="仿真监控">
     <h2 class="rail-title">仿真监控</h2>
@@ -323,6 +329,28 @@
   </section>
 </div>
 </div>
+<dialog id="developer-dialog" aria-labelledby="developer-title">
+  <div class="dialog-heading">
+    <h2 id="developer-title">开发者工具</h2>
+    <button id="developer-close" type="button">关闭</button>
+  </div>
+  <p class="muted">测试模式可直接进入全部关卡，并提供该关依赖的元件。测试电路和通关记录独立保存。</p>
+  <form id="developer-form">
+    <label for="developer-lesson">选择关卡</label>
+    <select id="developer-lesson"></select>
+    <label for="developer-scenario">加载电路</label>
+    <select id="developer-scenario">
+      <option value="saved">测试存档中的电路</option>
+      <option value="initial">本关初始电路</option>
+      <option value="example">示范电路</option>
+      <option value="incorrect">常见错接电路</option>
+    </select>
+    <div class="actions">
+      <button id="developer-enter" class="primary" type="submit">进入测试关卡</button>
+      <button id="developer-reset" class="subtle" type="button">重置测试进度</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="world" aria-labelledby="world-title">
   <div class="dialog-heading">
     <h2 id="world-title">从逻辑门，走向自己的计算机</h2>

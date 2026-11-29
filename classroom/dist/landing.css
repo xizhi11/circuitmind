@@ -19,6 +19,16 @@
 .landing-top .brand { font-size: clamp(17px, 2.4vw, 25px); white-space: nowrap; }
 .landing-top .brand span { color: #9bc5bc; }
 .landing-content { max-width: 1388px; margin: 0 auto; padding: clamp(24px, 4vw, 56px) clamp(16px, 4vw, 38px) 32px; }
+.landing-footer { max-width: 1388px; margin: auto; padding: 0 clamp(16px, 4vw, 38px) 16px; text-align: right; }
+#landing-developer { border-color: transparent; background: transparent; color: var(--muted); font-size: .85rem; }
+#landing-developer:hover { color: #e2f3eb; text-decoration: underline; }
+#developer-dialog { width: min(440px, 94vw); }
+#developer-form { display: grid; gap: 6px; margin-top: 14px; }
+#developer-form select { width: 100%; margin-bottom: 5px; }
+#developer-form .actions { margin-top: 5px; }
+#developer-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 14px; background: #342c22; border-bottom: 1px solid #856c47; }
+#developer-bar strong { color: #f0d39b; }
+#developer-bar button { padding-block: 3px; }
 .landing-hero {
   display: grid;
   grid-template-columns: minmax(0,.98fr) minmax(0,1.12fr);

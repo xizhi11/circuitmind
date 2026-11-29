@@ -13,6 +13,10 @@ let learningLevelId;
 try{learningLevelId=localStorage.getItem('cm-learning-level');}catch{}
 let storageDatabase=null;
 let optimizationBest={};
+let learnerSession=null;
+const developerProfileKey='developer-profile';
+const developerModules=new Map();
+const developerReferences=new Map();
 let mineFlags=false,deviceScreen=[],pendingKeys=[],peripheral=null,workshopEditing=false,mazeMapIndex=0;
 let studio=null,studioAudio=null,programTarget='sender';
 const lightKit=Game.lightWorkshop;
@@ -40,7 +44,7 @@ function showDetails(tab,open=true){
 for(const tab of Object.keys(detailScreens))$('detail-'+tab).onclick=()=>showDetails(tab);
 $('detail-toggle').onclick=()=>showDetails(detailTab,$('detail-body').hidden);
 function missingPrerequisites(lesson){
- return guided&&!completed[lesson.id]?Game.coursePrerequisites(lesson).filter(prior=>!completed[prior.id]):[];
+ return !learnerSession&&guided&&!completed[lesson.id]?Game.coursePrerequisites(lesson).filter(prior=>!completed[prior.id]):[];
 }
 function locked(lesson){return missingPrerequisites(lesson).length>0;}
 function prerequisiteText(lessons){return '先完成'+lessons.map(lesson=>'「'+lesson.title+'」').join('、');}
@@ -67,8 +71,9 @@ function visibleLessons(){
 $('guided').checked=guided;
 $('guided').onchange=()=>{
  guided=$('guided').checked;
- try{localStorage.setItem('cm-guided',String(guided));}catch{}
+ if(!learnerSession){try{localStorage.setItem('cm-guided',String(guided));}catch{}}
  openLevel(locked(level)?firstAvailable().id:level.id);
+ if(learnerSession)persist();
 };
 $('next-level').onclick=()=>{
  const next=nextLevel();
@@ -78,6 +83,7 @@ try{completed=JSON.parse(localStorage.getItem('cm-completed')||'{}');saved=JSON.
 function persist(){try{
  if(!inspectionStack.length)saved[level.id]=clone(doc);
  const last=inspectionStack.length?inspectionStack[0].levelId:level.id;
+ if(learnerSession){writeDeveloperProfile(currentProfile(last));return;}
  if(storageDatabase){
   const tx=storageDatabase.transaction('save','readwrite');tx.objectStore('save').put({saved,completed,library,last,optimizationBest},'profile');
   tx.onerror=()=>notify('浏览器存储失败，请备份全部进度到文件。');
@@ -198,7 +204,8 @@ function renderBeginnerGuide(){
 }
 function changeBeginnerPreference(active){
  beginnerOptOut=!active;
- try{localStorage.setItem('cm-beginner-opt-out',String(beginnerOptOut));}catch{}
+ if(learnerSession)persist();
+ else{try{localStorage.setItem('cm-beginner-opt-out',String(beginnerOptOut));}catch{}}
  beginnerPassed=false;
  setBeginnerMode(active);
  filterPalette();
@@ -246,7 +253,8 @@ function openConceptLesson(focus=false){
 function dismissConceptLesson(){
  if(!conceptRun)return;
  seenConcepts.add(level.id);
- try{localStorage.setItem('cm-seen-concepts',JSON.stringify([...seenConcepts]));}catch{}
+ if(learnerSession)persist();
+ else{try{localStorage.setItem('cm-seen-concepts',JSON.stringify([...seenConcepts]));}catch{}}
  conceptRun=null;
  $('concept-guide').hidden=true;
  $('concept-reopen').hidden=false;
@@ -296,7 +304,7 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  setBeginnerMode(guided&&Object.hasOwn(Game.beginnerGuides,level.id)&&!completed[level.id]&&!beginnerOptOut);
  if(!level.workshop&&Game.isGraded(level)&&(!guided||Game.guidedPath.includes(level))){
   learningLevelId=level.id;
-  try{localStorage.setItem('cm-learning-level',level.id);}catch{}
+  if(!learnerSession){try{localStorage.setItem('cm-learning-level',level.id);}catch{}}
  }
  mazeMapIndex=0;
  if(level.workshop==='maze'){
@@ -307,7 +315,7 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  }
  doc=clone(!fresh&&saved[level.id]?saved[level.id]:starterCircuit());
  const machine=level.id.startsWith('cm8-')?'cm8':level.machine;
- if(machine&&!level.workshop&&(!saved[level.id]||fresh&&machine==='cm8')&&!level.id.startsWith('wire-')&&saved['machine-'+machine]){
+ if(machine&&!level.workshop&&!(learnerSession&&fresh)&&(!saved[level.id]||fresh&&machine==='cm8')&&!level.id.startsWith('wire-')&&saved['machine-'+machine]){
   const base=doc,own=clone(saved['machine-'+machine]);
   const rom=own.nodes.find(n=>n.id==='rom'),image=base.nodes.find(n=>n.id==='rom');
   if(rom&&image&&rom.type===image.type){
@@ -354,6 +362,85 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  setWorkshopView(editor||!!level.workshopBuildOf);
  selectConceptLesson();
  renderNav();renderPassStatus();renderPalette();$('fit').click();renderTests();renderTrace();
+}
+function currentProfile(last){
+ return {saved,completed,library,optimizationBest,last,learningLevelId,guided,beginnerOptOut,
+  seenConcepts:[...seenConcepts],testSpeed:testSpeed.value};
+}
+function applyWorkbenchProfile(profile){
+ saved=profile.saved??{};completed=profile.completed??{};library=profile.library??[];
+ optimizationBest=profile.optimizationBest??{};learningLevelId=profile.learningLevelId;
+ guided=profile.guided??true;beginnerOptOut=profile.beginnerOptOut??false;
+ seenConcepts=new Set(profile.seenConcepts??[]);
+ testSpeed.value=profile.testSpeed??'18';
+ $('guided').checked=guided;
+}
+function writeDeveloperProfile(profile){
+ if(storageDatabase){
+  const tx=storageDatabase.transaction('save','readwrite');
+  tx.objectStore('save').put(profile,developerProfileKey);
+  tx.onerror=()=>notify('测试存档保存失败。');
+ }else localStorage.setItem(developerProfileKey,JSON.stringify(profile));
+}
+async function readDeveloperProfile(){
+ try{
+  if(storageDatabase)return await new Promise((resolve,reject)=>{
+   const request=storageDatabase.transaction('save').objectStore('save').get(developerProfileKey);
+   request.onsuccess=()=>resolve(request.result??{});
+   request.onerror=()=>reject(request.error);
+  });
+  return JSON.parse(localStorage.getItem(developerProfileKey)||'{}')??{};
+ }catch{notify('读取测试存档失败。');return {};}
+}
+function enterDeveloperMode(profile){
+ if(learnerSession)return;
+ restoreLive();
+ learnerSession=currentProfile(inspectionStack[0]?.levelId??level.id);
+ applyWorkbenchProfile(profile);
+ clipboard=null;
+ $('developer-bar').hidden=false;
+}
+function leaveDeveloperMode(){
+ if(!learnerSession)return;
+ restoreLive();persist();
+ const previous=learnerSession;
+ learnerSession=null;
+ applyWorkbenchProfile(previous);
+ clipboard=null;
+ $('developer-bar').hidden=true;
+ openLevel(previous.last);
+}
+function developerReference(lesson){
+ if(!developerReferences.has(lesson.id))developerReferences.set(lesson.id,Game.lessonGuide.example(lesson));
+ return developerReferences.get(lesson.id);
+}
+function developerModule(id){
+ if(!developerModules.has(id)){
+  const lesson=Game.levels.find(item=>item.id===id);
+  developerModules.set(id,packageCourseComponent(lesson,developerReference(lesson)));
+ }
+ return developerModules.get(id);
+}
+function developerWrongWiring(lesson){
+ const board=lesson.build();
+ const gate=Game.node('example-nand','NAND',475,165);
+ board.nodes.push(gate);
+ board.wires=[
+  Game.wire('A',gate.id,0),Game.wire(lesson.id==='and'?'B':'A',gate.id,1),
+  Game.wire(lesson.id==='not'?'A':gate.id,'Q',0)
+ ];
+ return board;
+}
+function openDeveloperLesson(id,scenario){
+ const lesson=Game.levels.find(item=>item.id===id);
+ const example=scenario==='example'?clone(developerReference(lesson)):
+  scenario==='incorrect'?developerWrongWiring(lesson):null;
+ openLevel(id,scenario!=='saved',false,!!example&&!!lesson.workshop);
+ if(example){
+  checkpoint();doc=example;doc.developerExample=scenario==='example';
+  if(Game.isComputer(level))syncProgramSource();
+  edit();$('fit').click();
+ }else persist();
 }
 function renderNav(){
  $('levels').replaceChildren();
@@ -521,6 +608,7 @@ function paletteButton(type,spec){
 function allowedTypes(){return guided&&level.courseParts?level.courseParts:level.allowed||Object.keys(types).filter(t=>!t.startsWith('BUF'));}
 function offeredModules(){
  if(!guided||!level.courseParts)return library;
+ if(learnerSession)return level.courseModules.map(id=>library.find(spec=>spec.courseId===id)||developerModule(id));
  return library.filter(spec=>completed[spec.courseId]&&level.courseModules.includes(spec.courseId));
 }
 function earnedComponents(){
@@ -1837,7 +1925,8 @@ function startTestPlayback(){
  beginTestCase();
 }
 testSpeed.onchange=()=>{
- try{localStorage.setItem('cm-test-speed',testSpeed.value);}catch{}
+ if(learnerSession)persist();
+ else{try{localStorage.setItem('cm-test-speed',testSpeed.value);}catch{}}
  if(testPlayback&&!testPlayback.paused){
   clearTimeout(testPlayback.timer);
   scheduleTestPlayback(testPlayback.revealed>testPlayback.index?testCaseHoldDelay():testFrameDelay());
@@ -1858,16 +1947,21 @@ function exhaustiveWidths(){
  const total=widths.reduce((a,b)=>a+b,0);
  return widths.every(Boolean)&&total<=16?widths:null;
 }
+function packageCourseComponent(lesson,circuit){
+ const spec=Circuit.encapsulate(circuit,lesson.courseName||lesson.title);
+ spec.courseId=lesson.id;
+ for(const [ports,ids] of [[spec.inputs,lesson.inputs],[spec.outputs,lesson.outputs]]){
+  const order=new Map(ids.map((id,i)=>[id,i]));
+  ports.sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
+ }
+ return spec;
+}
 function recordPass(total,exhaustive=false){
  focused=null;
  let reward='',earned=null;
  if(level.inputs&&level.outputs){
   try{
-   const spec=Circuit.encapsulate(doc,level.courseName||level.title);spec.courseId=level.id;
-   for(const [ports,ids] of [[spec.inputs,level.inputs],[spec.outputs,level.outputs]]){
-    const order=new Map(ids.map((id,i)=>[id,i]));
-    ports.sort((a,b)=>(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity));
-   }
+   const spec=packageCourseComponent(level,doc);
    const index=library.findIndex(item=>item.courseId===level.id);
    if(index>=0||library.length<100){
     library[index>=0?index:library.length]=spec;
@@ -1896,8 +1990,10 @@ function courseViolation(){
  const terminals=(level.courseBuild||level.build)().nodes.filter(n=>[...(level.inputs||[]),...(level.outputs||[])].includes(n.id));
  const terminalTypes=new Map(terminals.map(n=>[n.id,n.type]));
  const available=allowedTypes(),earned=new Set(offeredModules().map(spec=>spec.courseId));
+ const reference=learnerSession&&doc.developerExample?new Map(developerReference(level).nodes.map(n=>[n.id,n.type])):null;
  const invalid=doc.nodes.find(n=>{
   if(terminalTypes.has(n.id))return terminalTypes.get(n.id)!==n.type;
+  if(reference?.get(n.id)===n.type)return false;
   return n.type==='CUSTOM'?!earned.has(n.spec.courseId):!available.includes(n.type);
  });
  return invalid?`「${invalid.label}」不在本关可用元件列表。请检查右侧元件库。`:null;
@@ -2052,10 +2148,13 @@ $('export').onclick=()=>{
 $('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
  const file=$('file').files[0];if(!file)return;
+ const session=learnerSession;
  try{
   if(file.size>32*1024*1024)throw Error('存档文件需小于 32 MiB');
   const data=JSON.parse(await file.text());
-  if(data.kind==='CircuitMind-save'){
+  if(session!==learnerSession)return;
+  if(data.kind==='CircuitMind-save'||data.kind==='CircuitMind-developer-save'){
+   if((data.kind==='CircuitMind-developer-save')!==!!session)throw Error('请在对应的学习模式或测试模式导入该存档');
    if(!data.saved||typeof data.saved!=='object'||!Array.isArray(data.library)||data.library.length>100)throw Error('存档格式无效');
    for(const d of Object.values(data.saved))validate(d);
    for(const spec of data.library)validate({nodes:[{id:'check',type:'CUSTOM',x:0,y:0,spec}],wires:[]});
@@ -2070,7 +2169,7 @@ $('file').onchange=async()=>{
  if(Game.isComputer(level))syncProgramSource();
  edit();$('fit').click();notify('蓝图已导入');
  }catch(e){notify('导入失败：'+e.message);}
- $('file').value='';
+ finally{$('file').value='';}
 };
 document.addEventListener('keydown',e=>{
  if($('workbench-shell')?.hidden||document.querySelector?.('dialog[open]'))return;
@@ -2118,7 +2217,10 @@ $('save-package').onclick=()=>{
 };
 function downloadFile(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function download(data,name){downloadFile(JSON.stringify(data,null,2),name,'application/json');}
-$('backup').onclick=()=>{persist();download({kind:'CircuitMind-save',version:3,saved,completed,library,last:level.id,optimizationBest},'CircuitMind-save.json');};
+$('backup').onclick=()=>{
+ const kind=learnerSession?'CircuitMind-developer-save':'CircuitMind-save';
+ persist();download({kind,version:3,saved,completed,library,last:level.id,optimizationBest},kind+'.json');
+};
 const worldQuery=$('world-query'),worldScope=$('world-scope');
 function worldGroups(catalog){
  if(!catalog)return Game.courseRoutes;
@@ -2165,7 +2267,7 @@ function renderWorld(){
  $('world-summary').textContent=query?(matches?'找到 '+matches+' 个关卡':'没有找到匹配的关卡。可搜索 NAND、寄存器或显存。'):'教学路线 '+done+' / '+main.length+' 已通过';
 }
 function showWorld(){
- worldQuery.value='';worldScope.value=guided?'route':'catalog';renderWorld();$('world').showModal();
+ worldQuery.value='';worldScope.value=guided&&!learnerSession?'route':'catalog';renderWorld();$('world').showModal();
 }
 worldQuery.addEventListener('input',renderWorld);worldScope.addEventListener('change',renderWorld);
 $('home').onclick=showWorld;$('close-world').onclick=()=>$('world').close();
