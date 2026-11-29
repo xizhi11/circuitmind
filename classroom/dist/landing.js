@@ -59,6 +59,8 @@
       hasOpenedWorkbench = true;
     } else {
       if (level.demo === 'lander' && studio) studio.keys = 0;
+      ++testAttempt;
+      restoreLive();
       stop();
     }
     window.scrollTo(0, 0);

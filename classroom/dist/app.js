@@ -4,7 +4,7 @@ const {types,definition,compile,clone,validate}=Circuit;
 const board=$('board'),scene=$('scene');
 let level=Game.levels[0],doc,net,state,values={},selected=null,pending=null,drag=null;
 let timer=null,ticks=0,history=[],future=[],records=[],focused=null,testCases=[],testIndex=-1,terminal='';
-let replayCase=null;
+let replayCase=null,testPlayback=null;
 let camera={x:0,y:0,scale:1},serial=0;
 let viewport={width:1280,height:760},draggedPart=null;
 let inspectionStack=[],multi=new Set(),clipboard=null;
@@ -85,9 +85,10 @@ function button(text,action,className=''){const b=document.createElement('button
 function checkpoint(){history.push(clone(doc));if(history.length>60)history.shift();future=[];}
 function syncClock(){
  const finished=replayCase&&ticks>=replayCase.end;
- $('run').disabled=!!timer||!!finished;
- $('step').disabled=!!finished;
- $('pause').disabled=!timer;
+ $('run').disabled=!!timer||!!finished||!!testPlayback;
+ $('step').disabled=!!finished||!!testPlayback;
+ $('pause').disabled=!timer||!!testPlayback;
+ $('reset-state').disabled=!!testPlayback;
  $('run').setAttribute('aria-pressed',String(!!timer));
  const rate=Number($('speed').value)||100;
  $('clock-rate').textContent=`CLK ${rate>=1000?rate/1000+' kHz':rate+' Hz'} · ${1000/rate} ms`;
@@ -208,6 +209,7 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  $('pixel-challenge').hidden=!level.pixelTarget||inspectionStack.length>0;
  if(level.pixelTarget)paintPixels($('pixel-target'),level.pixelTarget,128);
  $('test').disabled=!level.expect&&!level.sequence&&!level.vectors&&!level.verify;
+ $('test-speed-label').hidden=$('test').disabled;
  $('exhaustive').hidden=!exhaustiveWidths();
  $('test-title').textContent=Game.isComputer(level)?'机器与终端':level.id==='sandbox'||level.id==='counter'?'电路状态':'验证你的电路';
  $('hint').textContent=goal;
@@ -591,6 +593,90 @@ function wireColor(w,target,width){
  if(/ADR|地址|PC|IR/.test(pin))return 'orange';
  return width>1?'cyan':'purple';
 }
+let wireFocus=false,wireRouteCache;
+$('wire-focus').onclick=()=>{wireFocus=!wireFocus;draw();};
+
+function wireRoutes(nodes){
+ const endpoints=doc.nodes.map(n=>[n.id,n.x,n.y]);
+ const lines=doc.wires.map(w=>[w.id,w.from,w.output,w.to,w.pin,w.points]);
+ const key=JSON.stringify([endpoints,lines]);
+ if(wireRouteCache?.key===key)return wireRouteCache.routes;
+ const occupied=[new Map(),new Map()],routes=new Map();
+ const spacing=10;
+ function segments(points){
+  return points.slice(1).flatMap(([tx,ty],i)=>{
+   const [x,y]=points[i];
+   if(x===tx&&y===ty)return [];
+   const axis=x===tx?1:0;
+   return [{axis,track:axis?x:y,start:Math.min(axis?y:x,axis?ty:tx),end:Math.max(axis?y:x,axis?ty:tx)}];
+  });
+ }
+ function register(route,source){
+  for(const s of segments(route)){
+   const index=Math.floor(s.track/spacing),tracks=occupied[s.axis];
+   if(!tracks.has(index))tracks.set(index,[]);
+   tracks.get(index).push({...s,source});
+  }
+ }
+ function overlap(route,source){
+  let score=0;
+  for(const s of segments(route)){
+   const index=Math.floor(s.track/spacing),tracks=occupied[s.axis];
+   for(let i=index-1;i<=index+1;i++)for(const used of tracks.get(i)||[]){
+    const gap=Math.abs(used.track-s.track);
+    if(gap>=spacing||used.source===source&&gap===0)continue;
+    score+=Math.max(0,Math.min(s.end,used.end)-Math.max(s.start,used.start))*(1-gap/spacing);
+   }
+  }
+  return score;
+ }
+ const geometry=doc.wires.flatMap(w=>{
+  const a=nodes.get(w.from),b=nodes.get(w.to);if(!a||!b)return [];
+  const [x,y]=portPosition(a,w.output??0,true),[tx,ty]=portPosition(b,w.pin,false);
+  return [{w,x,y,tx,ty,source:w.from+':'+(w.output??0)}];
+ });
+ function use(w,source,route){
+  register(route,source);
+  routes.set(w.id,route.map(([x,y],i)=>(i?'L':'M')+x+','+y).join(' '));
+ }
+ for(const {w,x,y,tx,ty,source} of geometry){
+  if(!w.points?.length)continue;
+  let row=y;
+  const bends=w.points.flatMap(p=>{
+   const via=[[p.x,row],[p.x,p.y]];
+   row=p.y;return via;
+  });
+  use(w,source,[[x,y],...bends,[tx-20,row],[tx-20,ty],[tx,ty]]);
+ }
+ for(const {w,x,y,tx,ty,source} of geometry){
+  if(routes.has(w.id))continue;
+  const bend=tx>x+30?(tx+x)/2:Math.max(x,tx)+38;
+  const left=x+14,right=tx-14;
+  let best=[[x,y],[bend,y],[bend,ty],[tx,ty]];
+  let score=overlap(best,source);
+  if(score>0){
+   for(const offset of [10,-10,20,-20,30,-30,40,-40,50,-50]){
+    const column=bend+offset;
+    if(tx>x+30&&(column<left||column>right)||tx<=x+30&&column<=left)continue;
+    const route=[[x,y],[column,y],[column,ty],[tx,ty]];
+    const cost=overlap(route,source)+Math.abs(offset)*.055;
+    if(cost<score){best=route;score=cost;}
+   }
+   if(tx>x+42&&score>4){
+    for(const offset of [10,-10,20,-20,30,-30,40,-40]){
+     const row=Math.round((y+ty)/2)+offset;
+     const column=right-8;
+     const route=[[x,y],[left,y],[left,row],[column,row],[column,ty],[tx,ty]];
+     const cost=overlap(route,source)+Math.abs(offset)*.06+Math.abs(row-y)*.025+Math.abs(row-ty)*.025+3;
+     if(cost<score){best=route;score=cost;}
+    }
+   }
+  }
+  use(w,source,best);
+ }
+ wireRouteCache={key,routes};
+ return routes;
+}
 function draw(){
  if(level.workshop&&!workshopEditing){
   if(level.workshop==='maze')renderMaze();else if(usesMineDevice())renderMineDevice();else if(light)renderLight();else if(level.demo)renderStudio();
@@ -606,21 +692,27 @@ function draw(){
   for(const w of doc.wires.filter(w=>w.to===id)){traced.add(w.id);trace(w.from);}
  }
  if(focused)trace(focused);
- const junctions=new Map();
- for(const w of doc.wires){
+ const junctions=new Map(),routes=wireRoutes(nodes);
+ const keepWire=w=>selected===w.id||nodes.has(selected)&&(w.from===selected||w.to===selected)||multi.has(w.from)||multi.has(w.to);
+ const focusable=doc.wires.some(keepWire);
+ $('wire-focus').disabled=!focusable;
+ $('wire-focus').setAttribute('aria-pressed',String(wireFocus&&focusable));
+ const wires=[...doc.wires.filter(w=>w.id!==selected),...doc.wires.filter(w=>w.id===selected)];
+ for(const w of wires){
   const a=nodes.get(w.from),b=nodes.get(w.to);if(!a||!b)continue;
   const [x,y]=portPosition(a,w.output??0,true),[tx,ty]=portPosition(b,w.pin,false);
-  const bend=tx>x+30?(tx+x)/2:Math.max(x,tx)+38;
-  const path=w.points?.length?`M${x},${y} `+w.points.map(p=>`H${p.x} V${p.y}`).join(' ')+` H${tx-20} V${ty} H${tx}`:`M${x},${y} H${bend} V${ty} H${tx}`,value=wireValue(w);
+  const path=routes.get(w.id),value=wireValue(w);
   const width=definition(a).outputs[w.output??0]?.width||1,color=wireColor(w,b,width);
   const cls=`wire ${color} ${width>1?'bus':''} ${value==='X'?'conflict':value===null?'floating':value?'high':''} ${selected===w.id?'selected':''} ${traced.has(w.id)?'traced':''}`;
-  const hit=svg('path',{d:path,class:'wire-hit'});hit.addEventListener('pointerdown',e=>e.stopPropagation());hit.onclick=e=>{e.stopPropagation();multi.clear();selected=w.id;showDetails('component');draw();};
-  svg('path',{d:path,class:cls});
+  const muted=wireFocus&&focusable&&!keepWire(w)&&!traced.has(w.id)&&value!=='X';
+  const hit=svg('path',{d:path,class:'wire-hit','data-wire-id':w.id});hit.addEventListener('pointerdown',e=>e.stopPropagation());hit.onclick=e=>{e.stopPropagation();multi.clear();selected=w.id;showDetails('component');draw();};
+  if(!muted)svg('path',{d:path,class:'wire-gap'+(width>1?' bus':'')});
+  svg('path',{d:path,class:cls+(muted?' muted-wire':''),'data-wire-id':w.id});
   if(!w.points?.length||w.points[0].x>=x+12){
    const key=w.from+':'+(w.output??0),junction=junctions.get(key)||{x:x+12,y,count:0,color};
    junction.count++;junctions.set(key,junction);
   }
-  if(!timer&&typeof value==='number'&&value&&doc.wires.length<140){const dot=svg('circle',{r:2.6,class:'signal-dot'});svg('animateMotion',{path,dur:Math.max(.7,(Math.abs(tx-x)+Math.abs(ty-y))/190)+'s',repeatCount:'indefinite'},dot);}
+  if(!muted&&!timer&&!testPlayback&&typeof value==='number'&&value&&doc.wires.length<140){const dot=svg('circle',{r:2.6,class:'signal-dot'});svg('animateMotion',{path,dur:Math.max(.7,(Math.abs(tx-x)+Math.abs(ty-y))/190)+'s',repeatCount:'indefinite'},dot);}
   if(selected===w.id||w.comment){svg('text',{x:(x+tx)/2,y:(y+ty)/2-9,class:'wire-label'}).textContent=w.comment||fmt(value,width);}
  }
  for(const {x,y,count,color} of junctions.values())if(count>1)svg('circle',{cx:x,cy:y,r:3.6,class:'wire-junction '+color});
@@ -1329,17 +1421,23 @@ const displayTestValue=value=>value===null?'Z':value;
 function renderTests(){
  const el=$('results');el.replaceChildren();
  if(!testCases.length){el.textContent=level.expect||level.sequence||level.vectors||level.verify?'连接完成后运行测试。失败用例可以逐行回放。':'运行或单步，观察电路中信号的变化。';return;}
- const passed=testCases.filter(c=>c.pass).length;
- const summary=document.createElement('p');summary.className=passed===testCases.length?'success':'error';summary.textContent='通过 '+passed+' / '+testCases.length;el.append(summary);
+ const reviewed=testPlayback?testCases.slice(0,testPlayback.revealed):testCases;
+ const passed=reviewed.filter(c=>c.pass).length;
+ const summary=document.createElement('p');
+ summary.className=passed===reviewed.length?'success':'error';
+ summary.textContent=testPlayback?'已播放 '+reviewed.length+' / '+testCases.length+' 组 · 通过 '+passed+' 组':'通过 '+passed+' / '+testCases.length;
+ el.append(summary);
  const table=document.createElement('table'),head=document.createElement('tr');
  for(const text of ['输入 / 操作','预期','实际','回放']){const th=document.createElement('th');th.textContent=text;head.append(th);}table.append(head);
- testCases.forEach((c,i)=>{
+ reviewed.forEach((c,i)=>{
   const row=document.createElement('tr');row.className=(c.pass?'success':'error')+(testIndex===i?' replaying':'');
   for(const text of [Object.entries(c.input).map(([k,v])=>k+'='+v).join(' '),c.expected.map(displayTestValue).join(' / '),c.actual.map(displayTestValue).join(' / ')]){const td=document.createElement('td');td.textContent=text;row.append(td);}
-  const td=document.createElement('td');td.append(button(c.replay?(c.pass?'回放':'定位'):'查看',()=>replay(i)));row.append(td);table.append(row);
+  const td=document.createElement('td'),control=button(c.replay?(c.pass?'回放':'定位'):'查看',()=>replay(i));
+  control.disabled=!!testPlayback;td.append(control);row.append(td);table.append(row);
  });el.append(table);
 }
-function restoreLive(){
+function restoreLive(continuePlayback=false){
+ if(!continuePlayback)cancelTestPlayback();
  if(!replayCase)return;
  const saved=replayCase.saved;
  replayCase=null;testIndex=-1;
@@ -1352,8 +1450,18 @@ function restoreLive(){
 }
 function refreshReplayView(){draw();renderTests();renderTrace();}
 function renderReplay(){
- $('replay-bar').hidden=!replayCase;
- if(!replayCase)return;
+ $('replay-bar').hidden=!replayCase&&!testPlayback;
+ renderTestPlayback();
+ for(const id of ['replay-prev','replay-next','replay-start','replay-close'])$(id).hidden=!!testPlayback;
+ const summaryEl=$('replay-summary');
+ if(!replayCase){
+  if(testPlayback){
+   const row=testCases[testPlayback.index],reviewed=testPlayback.revealed>testPlayback.index;
+   summaryEl.textContent=Object.entries(row.input).map(([key,value])=>key+'='+value).join('，')+' · 预期 ['+row.expected.map(displayTestValue).join(', ')+'] · 实际 ['+row.actual.map(displayTestValue).join(', ')+']'+(reviewed?(row.pass?' · 通过':' · 未通过'):'');
+   summaryEl.setAttribute('data-result',reviewed?(row.pass?'pass':'fail'):'');
+  }
+  return;
+ }
  const {end,emitted,row,result}=replayCase;
  const input=Object.entries(row.input).map(([name,value])=>name+'='+value).join('，');
  const observed=peripheral?[Number(peripheral.pass)]:result??emitted;
@@ -1365,14 +1473,17 @@ function renderReplay(){
  const mismatch=outputMismatch||compareNow&&(observed.length!==expected.length||observed.some((value,i)=>value!==expected[i]));
  const summary='用例 '+(testIndex+1)+' / '+testCases.length+' · '+stage+' · '+input+
   (ahead?' · 推进后预期 [':' · 预期 [')+expected.map(displayTestValue).join(', ')+'] · 当前 ['+observed.map(displayTestValue).join(', ')+']'+(mismatch?' · 输出不符':'');
- if($('replay-summary').textContent!==summary)$('replay-summary').textContent=summary;
+ const reviewed=testPlayback&&testPlayback.revealed>testPlayback.index;
+ const message=summary+(reviewed?(row.pass?' · 通过':' · 未通过'):'');
+ summaryEl.setAttribute('data-result',reviewed?(row.pass?'pass':'fail'):mismatch?'fail':'');
+ if(summaryEl.textContent!==message)summaryEl.textContent=message;
  $('replay-prev').disabled=testIndex<=0;
  $('replay-next').disabled=testIndex>=testCases.length-1;
  $('replay-detail').textContent=Game.isComputer(level)?'看指令':'看波形';
 }
-function replay(i){
+function replay(i,continuePlayback=false){
  const row=testCases[i];if(!row)return;
- restoreLive();stop();testIndex=i;
+ restoreLive(continuePlayback);stop();testIndex=i;
  const asList=values=>values.map(displayTestValue).join(', ');
  const input=Object.entries(row.input).map(([k,v])=>k+'='+v).join('，');
  if(!row.replay){
@@ -1413,6 +1524,85 @@ $('replay-next').onclick=()=>replay(testIndex+1);
 $('replay-start').onclick=()=>replay(testIndex);
 $('replay-detail').onclick=()=>showDetails(Game.isComputer(level)?'program':'signals');
 $('replay-close').onclick=()=>{restoreLive();$('hint').textContent='已返回测试前的电路状态。';refreshReplayView();};
+const testSpeed=$('test-speed');
+try{
+ const savedSpeed=localStorage.getItem('cm-test-speed');
+ if(['6','18','36','60'].includes(savedSpeed))testSpeed.value=savedSpeed;
+}catch{}
+const testFrameDelay=()=>1000/(Number(testSpeed.value)||18);
+function renderTestPlayback(){
+ const running=!!testPlayback;
+ $('test-playback-progress').hidden=!running;
+ $('test-playback-pause').hidden=!running;
+ $('test-playback-finish').hidden=!running;
+ if(!running)return;
+ const {index,revealed,paused}=testPlayback;
+ const count=$('test-playback-count');
+ const status=(paused?'已暂停 · 第 ':'正在测试第 ')+(index+1)+' / '+testCases.length+' 组 · 已完成 '+revealed+' 组';
+ if(count.textContent!==status)count.textContent=status;
+ const meter=$('test-playback-meter');
+ meter.max=testCases.length;meter.value=revealed;
+ $('test-playback-pause').textContent=paused?'继续测试':'暂停测试';
+}
+function scheduleTestPlayback(delay){
+ if(testPlayback&&!testPlayback.paused)testPlayback.timer=setTimeout(advanceTestPlayback,delay);
+}
+function beginTestCase(){
+ replay(testPlayback.index,true);
+ scheduleTestPlayback(testFrameDelay());
+}
+function advanceTestPlayback(){
+ const run=testPlayback;
+ if(!run||run.paused)return;
+ if(run.revealed>run.index){
+  if(run.revealed===testCases.length){finishTestPlayback();return;}
+  run.index++;beginTestCase();return;
+ }
+ if(replayCase&&ticks<replayCase.end){
+  const previous=ticks;step();
+  if(ticks>previous&&ticks<replayCase.end){scheduleTestPlayback(testFrameDelay());return;}
+ }
+ run.revealed=run.index+1;
+ renderReplay();renderTests();
+ scheduleTestPlayback(Math.max(130,testFrameDelay()*3));
+}
+function cancelTestPlayback(){
+ if(!testPlayback)return;
+ clearTimeout(testPlayback.timer);testPlayback=null;
+ renderTestPlayback();syncClock();
+}
+function finishTestPlayback(){
+ if(!testPlayback)return;
+ restoreLive();
+ const failure=testCases.findIndex(row=>!row.pass);
+ if(failure<0){
+  draw();recordPass(testCases.length);
+ }else{
+  const passed=testCases.length-testCases.filter(row=>!row.pass).length;
+  const status=$('completion-status');
+  status.className='test-failed';status.textContent='通过 '+passed+' / '+testCases.length+' 组 · 已定位首个失败用例';
+  replay(failure);
+ }
+}
+function startTestPlayback(){
+ testPlayback={index:0,revealed:0,paused:false,timer:null};
+ beginTestCase();
+}
+testSpeed.onchange=()=>{
+ try{localStorage.setItem('cm-test-speed',testSpeed.value);}catch{}
+ if(testPlayback&&!testPlayback.paused){
+  clearTimeout(testPlayback.timer);
+  scheduleTestPlayback(testPlayback.revealed>testPlayback.index?Math.max(130,testFrameDelay()*3):testFrameDelay());
+ }
+};
+$('test-playback-pause').onclick=()=>{
+ if(!testPlayback)return;
+ testPlayback.paused=!testPlayback.paused;
+ clearTimeout(testPlayback.timer);
+ renderTestPlayback();
+ scheduleTestPlayback(testFrameDelay());
+};
+$('test-playback-finish').onclick=finishTestPlayback;
 let testAttempt=0;
 function exhaustiveWidths(){
  if(!level.expect||level.clocked||!level.inputs?.length)return null;
@@ -1530,16 +1720,13 @@ $('test').onclick=async()=>{
   testCases.push({input:sample,expected,actual,before,expectedBefore,pass,
    replay:{inputs:sample,state:initial,start:clocked?index:0,steps:clocked?1:0}});
  }
- const failure=testCases.findIndex(c=>!c.pass);
- if(failure<0){
-  recordPass(testCases.length);
- }
- else replay(failure);
+ if(testCases.length)startTestPlayback();
 };
-function singleStep(){stop();step();}
+function singleStep(){if(testPlayback)return;stop();step();}
 $('step').onclick=singleStep;
 $('pause').onclick=()=>{stop();draw();};
 $('run').onclick=()=>{
+ if(testPlayback)return;
  if(timer){stop();return;}
  if(replayCase&&ticks>=replayCase.end)return;
  if(net.error){notify(net.error);return;}
