@@ -169,10 +169,13 @@ async function run(){
   await js("document.querySelector('#completion-next').click()");
   assert.match(await js("document.querySelector('#title').textContent"),/翻转/);
   await js("document.querySelector('#levels button').click();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
-  assert(await js("!document.querySelector('#completion-dialog').open"));
+  assert(await js("document.querySelector('#completion-dialog').open && !document.querySelector('#completion-learning').hidden && document.querySelector('#completion-meter').value===1"));
+  assert.equal(await js("document.querySelector('#completion-unlock-title').textContent"),'已更新封装元件');
+  assert.equal(await js("library.filter(spec=>spec.courseId==='nand').length"),1);
   assert.match(await js("document.querySelector('#completion-status').textContent"),/本次通过 · 4 \/ 4/);
-  await js("checkpoint();doc.wires.find(w=>w.from==='B').from='A';edit();playedCases=[];document.querySelector('#test').click()");
+  await js("document.querySelector('#completion-stay').click();checkpoint();doc.wires.find(w=>w.from==='B').from='A';edit();playedCases=[];document.querySelector('#test').click()");
   for(let i=0;i<85&&await js("Boolean(testPlayback)");i++)await sleep(40);
+  assert(await js("!document.querySelector('#completion-dialog').open"));
   assert.deepEqual(await js("[...new Set(playedCases)]"),[0,1,2,3]);
   assert(await js("Boolean(replayCase) && values.A[0]===1 && net.evaluate(state,replayCase.inputs).inputs('Q')[0]===0 && doc.nodes.find(n=>n.id==='A').value===0"));
   assert.match(await js("document.querySelector('#replay-summary').textContent"),/预期 \[1\] · 当前 \[0\] · 输出不符/);
@@ -195,7 +198,9 @@ async function run(){
   await js("document.querySelector('#undo').click();document.querySelector('#exhaustive').click()");
   for(let i=0;i<50&&!await js("document.querySelector('#results').textContent.includes('全部 4 组')");i++)await sleep(50);
   assert.match(await js("document.querySelector('#completion-status').textContent"),/本次通过 · 4 \/ 4 组穷举/);
-  await js("document.querySelector('#next-level').click()");
+  assert(await js("document.querySelector('#completion-dialog').open && !document.querySelector('#completion-learning').hidden"));
+  assert.match(await js("document.querySelector('#completion-result').textContent"),/4 \/ 4 组穷举输入符合预期/);
+  await js("document.querySelector('#completion-next').click()");
   assert.match(await js("document.querySelector('#title').textContent"),/翻转/);
   await js("document.querySelector('#guided').click()");
   assert(await js("document.querySelectorAll('#levels button').length >= 76"));
@@ -205,6 +210,9 @@ async function run(){
   assert.equal(await js("document.querySelector('#pixel-live').getContext('2d').getImageData(3,2,1,1).data[0]"),255);
   await js("document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
   assert(await js("completed['cm8-pixels'] && testCases[0].pass"));
+  await js("document.querySelector('#completion-stay').click();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
+  assert(await js("document.querySelector('#completion-dialog').open && document.querySelector('#completion-unlock').hidden"));
+  assert.match(await js("document.querySelector('#completion-result').textContent"),/程序跑通了/);
   await js("openLevel('sandbox');document.querySelector('#sandbox-guide').click()");
   assert(await js("document.querySelector('#tutorial-dialog').open && !document.querySelector('#tutorial-sandbox').hidden && document.querySelector('#tutorial-sandbox ol').children.length===3"));
   await js("document.querySelector('#tutorial-wiring').click()");

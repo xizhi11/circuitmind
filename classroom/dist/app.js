@@ -417,20 +417,20 @@ function completeLevel(detail,reward='',earned=null){
  if(earned)renderPalette();
  renderBeginnerGuide();
  const dialog=$('completion-dialog');
- if((!first&&!earned?.newUnlock)||dialog.open)return;
  const canAdvance=next&&!locked(next);
  const lessons=visibleLessons().filter(Game.isGraded);
  const done=lessons.filter(l=>completed[l.id]).length;
  const finishedRoute=guided&&lessons.includes(level)&&done===lessons.length;
- $('completion-title').textContent=finishedRoute?'教学路线已完成':'完成「'+$('title').textContent+'」';
+ $('completion-title').textContent=first&&finishedRoute?'教学路线已完成':'完成「'+$('title').textContent+'」';
  const lead=level.drill?'':Game.isComputer(level)?'程序跑通了！':'搭对了！';
  $('completion-result').textContent=lead+detail+'。';
  $('completion-reward').textContent=reward;
  $('completion-unlock').hidden=!earned;
+ if(earned)$('completion-unlock-title').textContent=earned.newUnlock?'已解锁元件':'已更新封装元件';
  $('completion-unlock-content').replaceChildren(...(earned?[componentCard(earned.spec)]:[]));
  const learning={
-  nand:'下一关用一扇 NAND 搭出非门。你会用这些门继续搭出存储电路和 CPU。',
-  not:'下一关先用 NAND 得到结果，再接上你刚做的非门，把结果翻转成 AND。',
+  nand:'在非门关，你会用一扇 NAND 搭出非门，再用这些门继续搭出存储电路和 CPU。',
+  not:'在与门关，先用 NAND 得到结果，再接上你做的非门，把结果翻转成 AND。',
   and:'入门完成。接下来用门电路搭加法器和寄存器，最后用自己搭的 CPU 运行汇编程序。'
  }[level.id];
  $('completion-learning').hidden=!learning;
@@ -447,7 +447,7 @@ function completeLevel(detail,reward='',earned=null){
   if(canAdvance){openLevel(next.id);$('title').focus();}
   else $(finishedRoute?'workshop':'home').click();
  };
- dialog.showModal();
+ if(!dialog.open)dialog.showModal();
 }
 $('completion-stay').onclick=()=>$('completion-dialog').close();
 $('completion-dialog').addEventListener('close',()=>{
