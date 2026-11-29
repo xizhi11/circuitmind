@@ -35,6 +35,20 @@ async function run(){
    if(reply.exceptionDetails)throw Error(reply.exceptionDetails.exception?.description||reply.exceptionDetails.text);
    return reply.result.value;
   };
+  async function clickGuideTarget(){
+   const point=await js(`(async () => {
+    const control=document.querySelector('[data-guide-highlight]');
+    if(!control)return {step:document.querySelector('#beginner-instruction').textContent};
+    control.scrollIntoView({block:'nearest'});
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const rect=control.getBoundingClientRect(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+    const hit=document.elementFromPoint(x,y);
+    return {x,y,clickable:control.contains(hit),target:control.outerHTML.slice(0,180),hit:hit?.outerHTML.slice(0,180)};
+   })()`);
+   assert(point.clickable,'the highlighted control is clickable: '+JSON.stringify(point));
+   for(const type of ['mousePressed','mouseReleased'])
+    await send('Input.dispatchMouseEvent',{type,x:point.x,y:point.y,button:'left',clickCount:1});
+  }
   await send('Runtime.enable');
   await send('Page.navigate',{url:pathToFileURL(path.join(__dirname,'dist/index.html')).href});
   for(let i=0;i<100&&!await js("Boolean(document.querySelector('#levels button'))");i++)await sleep(100);
@@ -46,8 +60,14 @@ async function run(){
    assert.equal(await js("document.querySelector('#landing-output').textContent"), "Q = "+expected);
   }
   await js("document.querySelector('#landing-tutorial').click()");
-  assert(await js("document.querySelector('#tutorial-dialog').open && !document.querySelector('#landing').hidden"));
-  await js("document.querySelector('#tutorial-close').click();document.querySelector('#landing-lab').click()");
+  assert(await js("document.querySelector('#tutorial-dialog').open && !document.querySelector('#landing').hidden && !document.querySelector('#tutorial-intro').hidden"));
+  await js("document.querySelector('#tutorial-start-practice').onclick()");
+  assert(await js("!document.querySelector('#tutorial-dialog').open && level.id==='nand' && !document.querySelector('#beginner-guide').hidden"));
+  assert.equal(await js("getComputedStyle(document.querySelector('[data-guide-highlight]')).animationName"),'guide-control-flash');
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal(await js("getComputedStyle(document.querySelector('[data-guide-highlight]')).animationName"),'none');
+  await send('Emulation.setEmulatedMedia',{features:[]});
+  await js("document.querySelector('#landing-return').click();document.querySelector('#landing-lab').click()");
   assert(await js("location.hash==='#workbench' && document.querySelector('#landing').hidden && !document.querySelector('#workbench-shell').hidden && level.id==='sandbox' && !document.querySelector('#sandbox-guide').hidden"));
   await js("document.querySelector('#landing-return').click();document.querySelector('#landing-route').click()");
   assert(await js("document.querySelector('#world').open"));
@@ -63,6 +83,11 @@ async function run(){
   assert(await js("level.id==='nand' && !document.querySelector('#workbench-shell').hidden"));
   assert(await js("document.querySelector('#guided').checked"));
   const lessonSnapshot=await js('JSON.stringify({doc,completed,ticks})');
+  assert(await js("!document.querySelector('#beginner-guide').hidden && !document.querySelector('.clock-panel').getClientRects().length && document.querySelector('[data-guide-highlight]').dataset.guidePart==='NAND'"));
+  await js("document.querySelector('#beginner-skip').click();openLevel('nand')");
+  assert(await js("document.querySelector('#beginner-guide').hidden && document.querySelector('.clock-panel').getClientRects().length>0"));
+  await js("document.querySelector('#tutorial-open').click();document.querySelector('#tutorial-beginner').click()");
+  assert.equal(await js('JSON.stringify({doc,completed,ticks})'),lessonSnapshot);
   await js("document.querySelector('#lesson-hint-open').click()");
   assert(await js("document.querySelector('#lesson-hint-dialog').open && document.querySelector('#lesson-hint-steps').children.length===1 && document.querySelector('#lesson-demo-open').hidden"));
   await js("document.querySelector('#lesson-hint-more').click()");
@@ -89,15 +114,13 @@ async function run(){
   assert.match(await js("document.querySelector('#completion-status').textContent"),/测试未开始.*Q 的 A 未连接/);
   await js("document.querySelector('#test-issue-action').click()");
   assert(await js("focused==='Q' && selected==='Q' && detailTab==='component'"));
-  await js("document.querySelector('#palette button').click()");
-  await js(`(() => {
-   const added=doc.nodes.find(n=>n.type==='NAND').id;
-   for(const [source,target,pin] of [['A',added,0],['B',added,1],[added,'Q',0]]){
-    const pins=id=>document.querySelector('[data-id="'+id+'"]').querySelectorAll('.pin');
-    pins(source)[pins(source).length-1].dispatchEvent(new MouseEvent('click',{bubbles:true}));
-    pins(target)[pin].dispatchEvent(new MouseEvent('click',{bubbles:true}));
-   }
-  })()`);
+  await clickGuideTarget();
+  assert.equal(await js("getComputedStyle(document.querySelector('[data-guide-highlight]')).animationName"),'guide-pin-flash');
+  for(const port of ['out-0','in-0','out-0','in-1','out-0','in-0']){
+   assert.equal(await js("document.querySelector('[data-guide-highlight]').dataset.guidePort"),port);
+   await clickGuideTarget();
+  }
+  assert.equal(await js("document.querySelector('[data-guide-highlight]').dataset.guideInput"),'A');
   const gatePoint=await js(`(() => {
    const id=doc.nodes.find(n=>n.type==='NAND').id;
    const rect=document.querySelector('[data-id="'+id+'"] rect').getBoundingClientRect();
@@ -119,6 +142,7 @@ async function run(){
   assert.match(await js("document.querySelector('#step-summary').textContent"),/第 \d+ 拍/);
   assert(await js("Array.from(document.querySelectorAll('#monitor-inputs .signal-toggle')).every(b=>b.getAttribute('aria-pressed')==='true')"));
   assert(await js("document.querySelector('#monitor-outputs .led.off')!==null"));
+  assert.match(await js("document.querySelector('#beginner-instruction').textContent"),/现在 Q 为 0/);
   assert.equal(await js("document.querySelector('.truth-table thead .current').textContent"),'4');
   assert(await js("Boolean(document.querySelector('.truth-output .current .led.off'))"));
   await js("document.querySelector('#delete-selection').click()");
@@ -140,6 +164,7 @@ async function run(){
   assert.match(await js("document.querySelector('#completion-reward').textContent"),/已封装为「NAND」/);
   assert.deepEqual(await js("componentTruth({type:'CUSTOM'},library.find(spec=>spec.courseId==='nand')).map(row=>row.at(-1))"),[1,1,1,0]);
   assert.match(await js("document.querySelector('#completion-unlock').textContent"),/与非门 NAND.*两个|与非门 NAND.*同为 1/);
+  assert(await js("!document.querySelector('#completion-learning').hidden && document.querySelector('#completion-learning svg [text-anchor]').textContent.includes('CPU')"));
   assert.match(await js("document.querySelector('#completion-next-name').textContent"),/已解锁「翻转/);
   await js("document.querySelector('#completion-next').click()");
   assert.match(await js("document.querySelector('#title').textContent"),/翻转/);
@@ -434,10 +459,21 @@ async function run(){
   assert(await js("level.workshop==='light' && !document.querySelector('#workbench-shell').hidden"));
   await js("guided=true;document.querySelector('#guided').checked=true;openLevel('not',true);document.querySelector('#unlocked-components-open').click()");
   assert(await js("document.querySelector('#unlocked-components-dialog').open && !document.querySelector('#unlocked-components-list [data-course-id=not]')"));
-  await js("document.querySelector('#unlocked-components-close').click();doc=Game.lessonGuide.example(level);edit();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
+  await js("document.querySelector('#unlocked-components-close').click()");
+  assert(await js("document.documentElement.scrollWidth<=window.innerWidth && document.querySelector('#beginner-guide').getBoundingClientRect().bottom<document.querySelector('#palette').getBoundingClientRect().top"));
+  for(let i=0;i<8;i++)await clickGuideTarget();
+  assert.equal(await js("document.querySelector('[data-guide-highlight]').id"),'test');
+  await clickGuideTarget();
+  await js("document.querySelector('#test-playback-finish').click()");
   assert.match(await js("document.querySelector('#completion-unlock').textContent"),/非门 NOT.*0 变 1.*输入 A 1 位/);
-  await js("document.querySelector('#completion-stay').click();openLevel('and',true);doc=Game.lessonGuide.example(level);edit();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
+  await js("document.querySelector('#completion-next').click()");
+  for(let i=0;i<5;i++)await clickGuideTarget();
+  assert.equal(await js("document.querySelector('[data-guide-highlight]').dataset.guidePart"),'NOT');
+  for(let i=0;i<8;i++)await clickGuideTarget();
+  assert(await js("testPlayback && doc.nodes.filter(n=>n.type==='CUSTOM'&&n.spec.courseId==='not').length===1"));
+  await js("document.querySelector('#test-playback-finish').click()");
   assert.match(await js("document.querySelector('#completion-unlock').textContent"),/与门 AND.*都为 1.*输入 A 1 位、B 1 位/);
+  assert.match(await js("document.querySelector('#completion-learning-copy').textContent"),/CPU 运行汇编程序/);
   assert(await js("document.querySelector('#completion-dialog').getBoundingClientRect().right<=window.innerWidth"));
   await js("document.querySelector('#completion-stay').click();openLevel('or',true);document.querySelector('#component-search').value='与门';document.querySelector('#component-search').dispatchEvent(new Event('input'));document.querySelector('#unlocked-components-open').click()");
   assert(await js("[...document.querySelectorAll('#palette button')].some(element=>!element.hidden&&element.textContent.includes('AND'))"));
@@ -449,7 +485,20 @@ async function run(){
   await js("document.querySelector('#unlocked-components-list [data-course-id=and] button').click()");
   assert(await js("!document.querySelector('#unlocked-components-dialog').open && doc.nodes.some(n=>n.type==='CUSTOM'&&n.spec.courseId==='and')"));
   assert(await js("new Promise((resolve,reject)=>{const request=storageDatabase.transaction('save').objectStore('save').get('profile');request.onsuccess=()=>resolve(request.result.completed.and&&request.result.library.some(spec=>spec.courseId==='not'));request.onerror=reject;})"));
-  assert.deepEqual(errors,[]);console.log('PASS Edge: landing, guided circuits, eight workshops, guides and downloads');
+  await js("openLevel('register',true)");
+  assert(await js("!document.querySelector('#concept-guide').hidden && document.querySelector('#concept-title').textContent.includes('一位寄存器')"));
+  const registerBoard=await js("JSON.stringify({doc,completed,ticks})");
+  for(const [cycle,q] of [[0,0],[1,1],[1,1],[2,1]]){
+   await js("document.querySelector('#concept-action').click()");
+   assert.match(await js("document.querySelector('#concept-block').textContent"),new RegExp('第 '+cycle+' 拍'));
+   assert.equal(await js("document.querySelector('#concept-outputs b').textContent"),String(q));
+  }
+  assert.equal(await js("JSON.stringify({doc,completed,ticks})"),registerBoard);
+  await js("document.querySelector('#concept-action').click();openLevel('register',true)");
+  assert(await js("document.querySelector('#concept-guide').hidden && !document.querySelector('#concept-reopen').hidden"));
+  await js("document.querySelector('#concept-reopen').click()");
+  assert(await js("!document.querySelector('#concept-guide').hidden && document.querySelector('#concept-outputs b').textContent==='0'"));
+  assert.deepEqual(errors,[]);console.log('PASS Edge: homepage practice, introductory guidance and diagrams, register demonstration, eight workshops, guides and downloads');
   await send('Browser.close').catch(()=>{});
  }finally{
   socket?.close();if(processHandle.exitCode===null)processHandle.kill();

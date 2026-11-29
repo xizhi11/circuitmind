@@ -287,9 +287,26 @@ test('assembler rejects unknown instructions and out-of-range operands',()=>{
  assert.throws(()=>C.assemble('LDI 256'),/参数/);assert.throws(()=>C.assemble('unknown'),/未知/);assert.deepEqual(C.assemble('again: LDI 3\nJMP again').words,[259,2304]);
 });
 // Minimal DOM harness executes actual UI event handlers without installing a browser.
+require('./dist/concept-guide.js');
+test('first-encounter concept demonstrations use the live simulation rules',()=>{
+ const lesson=id=>Game.levels.find(l=>l.id===id);
+ for(const [id,guide] of Object.entries(Game.conceptGuides)){
+  const demo=Game.conceptExperience(lesson(id));
+  assert(demo.read().outputs.length,id);
+  for(const action of guide.steps)assert(demo.apply(action).outputs.every(row=>row.value!==undefined),id);
+ }
+ const register=Game.conceptExperience(lesson('register'));
+ assert.deepEqual(Game.conceptGuides.register.steps.map(action=>{
+  const view=register.apply(action);
+  return [view.cycles,view.outputs[0].value];
+ }),[[0,0],[1,1],[1,1],[2,1]]);
+ const ram=Game.conceptExperience(lesson('tiny-ram'));
+ assert.deepEqual(Game.conceptGuides['tiny-ram'].steps.map(action=>ram.apply(action).outputs[0].value),[42,99,42]);
+});
 test('UI navigation, campaign verification, packaging and restoration events',()=>{
+ require('./dist/beginner-guide.js');
  class Element{
-  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.style={};this.value='';this.hidden=false;this.className='';this.classList={add(){},remove(){}};}
+  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.style={};this.dataset={};this.value='';this.hidden=false;this.className='';this.classList={add(){},remove(){},toggle(){},contains(){return false;}};}
   append(...items){this.children.push(...items);}
   replaceChildren(...items){this.children=[...items];}
   setAttribute(k,v){this.attrs[k]=v;}
@@ -300,7 +317,7 @@ test('UI navigation, campaign verification, packaging and restoration events',()
   close(){this.open=false;}
  }
  const elements=new Map(),store=new Map();
- const context={Circuit:C,Game,console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>1,clearInterval(){},confirm:()=>true,Blob,URL:{createObjectURL:()=>'',revokeObjectURL(){}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},document:{body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),addEventListener(){}}};
+ const context={Circuit:C,Game,console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>1,clearInterval(){},confirm:()=>true,Blob,URL:{createObjectURL:()=>'',revokeObjectURL(){}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},document:{body:new Element(),getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},createElement:t=>new Element(t),createElementNS:(_,t)=>new Element(t),querySelector(){return null;},addEventListener(){}}};
  vm.createContext(context);vm.runInContext(fs.readFileSync(__dirname+'/dist/app.js','utf8'),context);
  assert.equal(vm.runInContext("locked(Game.guidedPath[1])",context),true);
  vm.runInContext("doc.nodes.push(Game.node('n','NAND',450,105));doc.wires=[Game.wire('A','n',0),Game.wire('B','n',1),Game.wire('n','Q',0)];edit();",context);

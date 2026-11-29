@@ -412,7 +412,7 @@ dialog p { color: var(--muted); }
 #mentor-log p { padding: 7px 10px; border-radius: 4px; background: #25384a; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 #mentor-log .mentor-student { background: #2e4947; }
 #mentor-log .mentor-evidence { border-left: 3px solid var(--mint); color: var(--muted); }
-#toast { position: fixed; z-index: 10; bottom: 14px; left: 50%; transform: translate(-50%,140px); max-width: 88vw; padding: 9px 14px; border-radius: 4px; color: #ecfaf1; background: #344955; transition: transform .15s; }
+#toast { position: fixed; z-index: 10; bottom: 14px; left: 50%; transform: translate(-50%,140px); max-width: 88vw; padding: 9px 14px; border-radius: 4px; color: #ecfaf1; background: #344955; transition: transform .15s; pointer-events: none; }
 #toast.show { transform: translate(-50%,0); }
 .editor-focus .layout { grid-template-columns: minmax(0,1fr); grid-template-areas: "stage"; }
 .editor-focus .monitor, .editor-focus .toolbox, .editor-focus .detail-drawer { display: none; }
@@ -509,4 +509,110 @@ dialog p { color: var(--muted); }
 #unlocked-components-search-label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; color: #d3e0e7; font-size: .9rem; }
 #unlocked-components-search { flex: 1 1 145px; }
 .unlocked-component-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+#beginner-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  padding: 11px 14px;
+  border: 1px solid #609587;
+  border-left: 4px solid #9de1bf;
+  border-radius: 6px;
+  background: #203739;
+}
+.beginner-copy { flex: 1 1 260px; min-width: 0; }
+#beginner-step { color: #a8d8c5; font-size: .8rem; }
+#beginner-title { margin: 1px 0 2px; color: #e2f8e9; font-size: 1.16rem; }
+#beginner-instruction { color: #e2eeea; }
+#beginner-skip { background: transparent; border-color: #70978f; white-space: nowrap; }
+#beginner-skip:hover { background: #314c49; }
+#tutorial-beginner { margin-bottom: 10px; }
+#tutorial-intro > p { margin-top: 5px; }
+#tutorial-intro ol { display: grid; gap: 6px; padding-inline-start: 24px; margin: 10px 0 14px; }
+
+#concept-guide {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid #609587;
+  border-left: 4px solid #9de1bf;
+  border-radius: 6px;
+  background: #203739;
+}
+.concept-heading, .concept-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+#concept-count { color: #a8d8c5; }
+#concept-title { color: #e2f8e9; font-size: 1.12rem; }
+.concept-actions p { flex: 1 1 220px; }
+#concept-action { outline: 2px solid #ffe0a0; outline-offset: 2px; animation: guide-control-flash 950ms ease-in-out 3; }
+.concept-view {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 13px;
+  padding: 8px; border-radius: 4px; background: #182c30;
+}
+#concept-inputs, #concept-outputs { display: flex; flex-wrap: wrap; gap: 5px; }
+.concept-signal { display: flex; gap: 7px; align-items: baseline; padding: 3px 6px; background: #263f45; border-radius: 4px; font: .87rem/1.4 var(--mono); }
+.concept-signal b { color: #e6eff4; }
+.concept-signal .concept-high { color: #adf0bf; }
+.concept-block { color: #c5e4d6; font-weight: 700; }
+#concept-outputs { border-left: 2px solid #83b5a4; padding-left: 8px; }
+
+#completion-learning { margin-top: 12px; padding: 9px 11px 6px; border: 1px solid #527168; border-radius: 6px; background: #20373b; }
+#completion-learning-title { color: #d4ebdc; }
+#completion-learning-copy { margin-top: 3px; color: #d3e0e7; font-size: .9rem; }
+.learning-figure { margin: 7px 0 0; }
+.learning-figure svg { display: block; width: 100%; height: auto; max-height: 78px; }
+.learning-arrows { color: #82a4b6; }
+.learning-symbols { color: #9dd9c3; }
+.learning-labels { color: #d4e4eb; }
+
+.beginner-mode :is(.header-status,#workshop,#backup,#zoom-in,#zoom-out,.clock-panel,.register-panel,.course-list,#palette-categories,.palette-tools,.library-actions,#focus-editor,#wire-focus,#tool-check,#detail-signals,#exhaustive,#replay-detail,#tick) { display: none; }
+.beginner-mode .topbar { grid-template-columns: minmax(max-content,1fr) minmax(150px,360px) 1fr; }
+.beginner-mode :is(.monitor,.toolbox) { min-height: 0; max-height: none; align-self: start; }
+.beginner-mode .monitor .rail-title { display: none; }
+.beginner-mode .canvas-legend span:last-child { display: none; }
+.beginner-mode .statusbar:not(:has([data-guide-highlight])) { display: none; }
+.beginner-mode .detail-drawer:not(:has(#detail-verify[aria-pressed="true"])),
+.beginner-mode .layout:not(:has(#beginner-guide[data-stage="test"])) #test-speed-label { display: none; }
+.beginner-mode #board { height: clamp(315px,calc(100dvh - 286px),650px); }
+
+.beginner-mode :is(button,#status)[data-guide-highlight] {
+  outline: 2px solid #ffe0a0;
+  outline-offset: 2px;
+  border-radius: 4px;
+  animation: guide-control-flash 950ms ease-in-out var(--guide-flash-delay, 0ms) 3;
+}
+.beginner-mode .pin[data-guide-highlight] {
+  r: 9px;
+  stroke: #ffe0a0;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke fill;
+  animation: guide-pin-flash 950ms ease-in-out var(--guide-flash-delay, 0ms) 3;
+}
+@keyframes guide-control-flash {
+  0%, 100% { box-shadow: 0 0 0 1px #ffe0a045; }
+  45% { outline-color: #fff5cc; box-shadow: 0 0 0 5px #ffe0a05e; }
+}
+@keyframes guide-pin-flash {
+  0%, 100% { stroke: #ffe0a0; stroke-width: 3px; }
+  45% { stroke: #fff5cc; stroke-width: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beginner-mode [data-guide-highlight], #concept-action { animation: none !important; }
+}
+
+@media (max-width: 740px) {
+  .beginner-mode .topbar { grid-template-columns: 1fr; }
+  .beginner-mode .layout {
+    grid-template-areas: "mission mission" "guide guide" "monitor library" "board board" "details details";
+  }
+  .beginner-mode .workbench { display: contents; }
+  .beginner-mode .mission { grid-area: mission; padding-bottom: 0; }
+  .beginner-mode #beginner-guide { grid-area: guide; margin: 0; }
+  .beginner-mode .editor { grid-area: board; }
+  .beginner-mode #board { height: min(62vw,400px); min-height: 220px; }
+}
 .unlocked-ready { color: #b3e1c0; border: 1px solid #527b66; border-radius: 4px; font-size: .75rem; padding: 0 5px; white-space: nowrap; }

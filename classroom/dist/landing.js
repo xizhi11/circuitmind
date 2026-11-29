@@ -41,7 +41,7 @@
     });
   }
   renderPreview();
-  $('landing-tutorial').onclick = () => openTutorial('wiring');
+  $('landing-tutorial').onclick = () => openTutorial('beginner');
 
   function courseLevel() {
     const last = Game.levels.find(item => item.id === learningLevelId);
@@ -63,6 +63,7 @@
       restoreLive();
       stop();
     }
+    renderBeginnerGuide();
     window.scrollTo(0, 0);
     $(opening ? 'title' : 'landing-title').focus({ preventScroll: true });
   }
@@ -73,6 +74,16 @@
     location.hash = 'workbench';
     renderRoute();
   }
+
+  $('tutorial-start-practice').onclick = async () => {
+    await workbenchReady;
+    const practice = Object.keys(Game.beginnerGuides);
+    const lesson = practice.find(id => !completed[id]) || practice[0];
+    $('tutorial-dialog').close();
+    enterWorkbench();
+    if (level.id !== lesson || inspectionStack.length) openLevel(lesson);
+    changeBeginnerPreference(true);
+  };
 
   workbenchReady.then(() => {
     renderRoute();

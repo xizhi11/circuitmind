@@ -19,8 +19,12 @@ const lightKit=Game.lightWorkshop;
 let light=null;
 let round=null;
 let guided=true,detailTab='component',paletteCategory=null,traceSignals=[];
+let beginnerActive=false,beginnerObserved=false,beginnerPassed=false,beginnerTarget=null,beginnerOptOut=false;
+let beginnerTargetSelector,beginnerPulseStart=0;
+let conceptRun=null,seenConcepts=new Set();
 const detailScreens={component:'detail-ports',verify:'detail-tests',signals:'detail-trace',program:'detail-code'};
-try{guided=localStorage.getItem('cm-guided')!=='false';}catch{}
+try{guided=localStorage.getItem('cm-guided')!=='false';beginnerOptOut=localStorage.getItem('cm-beginner-opt-out')==='true';}catch{}
+try{seenConcepts=new Set(JSON.parse(localStorage.getItem('cm-seen-concepts')||'[]'));}catch{}
 function showDetails(tab,open=true){
  detailTab=tab;
  for(const [name,id] of Object.entries(detailScreens)){
@@ -125,7 +129,7 @@ function compileCurrent(reset=true){
   if(light)light.output=null;
  }
 }
-function edit(){restoreLive();stop();focused=null;testCases=[];testIndex=-1;compileCurrent();persist();draw();renderPassStatus();renderTests();renderTrace();}
+function edit(){restoreLive();stop();beginnerObserved=false;beginnerPassed=false;focused=null;testCases=[];testIndex=-1;compileCurrent();persist();renderPassStatus();draw();renderTests();renderTrace();}
 function starterCircuit(){
  if(level.workshopBuildOf)return {nodes:[],wires:[]};
  const build=guided&&level.courseBuild?level.courseBuild:level.build;
@@ -142,6 +146,129 @@ function starterCircuit(){
  return base;
 }
 function usesMineDevice(){return level.id==='mines32'||level.workshop==='mines';}
+function setBeginnerMode(active){
+ beginnerActive=active;
+ document.body.classList.toggle('beginner-mode',active);
+ $('beginner-guide').hidden=!active;
+ if(active&&document.body.classList.contains('editor-focus'))$('focus-editor').click();
+}
+function renderBeginnerGuide(){
+ const guide=Game.beginnerGuides[level.id];
+ const active=beginnerActive&&!inspectionStack.length;
+ document.body.classList.toggle('beginner-mode',active);
+ $('beginner-guide').hidden=!active;
+ let selector;
+ if(active){
+  let lesson;
+  if(testPlayback){
+   lesson={number:guide.total,title:'逐组验证输入',text:'观察画布和输入与输出面板里的信号，比较每组的实际值和预期值。'};
+  }else if(beginnerPassed){
+   lesson={number:guide.total,title:'全部用例通过',text:'你可以重新测试，也可以进入下一关。',target:'#next-level'};
+  }else{
+   if(!replayCase&&!net.error&&guide.sample.every(id=>values[id]?.[0]===1)){
+    const output=sourceOf('Q',0);
+    if(output&&wireValue(output)===guide.output)beginnerObserved=true;
+   }
+   lesson=Game.beginnerGuideStep(level.id,doc,pending,{
+    observed:beginnerObserved,error:net.error,
+    hasNot:offeredModules().some(spec=>spec.courseId==='not'),
+    testFailed:!$('test-issue-action').hidden
+   });
+  }
+  if(!$('workbench-shell').hidden)selector=lesson.target;
+  for(const [id,copy] of [['beginner-step',`第 ${lesson.number} 步 / ${guide.total}`],['beginner-title',lesson.title],['beginner-instruction',lesson.text]]){
+   const element=$(id);
+   if(element.textContent!==copy)element.textContent=copy;
+  }
+  $('beginner-guide').dataset.stage=lesson.number===guide.total?'test':'build';
+ }
+ const target=selector?document.querySelector(selector):null;
+ if(beginnerTargetSelector!==selector){
+  beginnerTargetSelector=selector;
+  beginnerPulseStart=Date.now();
+ }
+ if(beginnerTarget!==target){
+  beginnerTarget?.removeAttribute('data-guide-highlight');
+  if(target){
+   target.setAttribute('data-guide-highlight','');
+   target.style.setProperty('--guide-flash-delay',-(Date.now()-beginnerPulseStart)+'ms');
+  }
+  beginnerTarget=target;
+ }
+}
+function changeBeginnerPreference(active){
+ beginnerOptOut=!active;
+ try{localStorage.setItem('cm-beginner-opt-out',String(beginnerOptOut));}catch{}
+ beginnerPassed=false;
+ setBeginnerMode(active);
+ filterPalette();
+ $('fit').click();
+ $(active?'beginner-title':'title').focus({preventScroll:true});
+}
+$('beginner-skip').onclick=()=>changeBeginnerPreference(false);
+$('tutorial-beginner').onclick=()=>{
+ $('tutorial-dialog').close();
+ changeBeginnerPreference(true);
+};
+function renderConceptLesson(){
+ const {guide,index,reading}=conceptRun;
+ const step=guide.steps[index],{inputs,outputs,cycles}=reading;
+ $('concept-count').textContent=step?`元件小实验 · 第 ${index+1} 步 / ${guide.steps.length}`:'小实验完成';
+ $('concept-instruction').textContent=step?step[1]:guide.summary;
+ $('concept-action').textContent=step?step[0]:'回到关卡';
+ $('concept-dismiss').hidden=!step;
+ $('concept-block').textContent=guide.title.split(' · ')[0]+(guide.steps.some(action=>action[3])?' · 第 '+cycles+' 拍':'');
+ for(const [host,list] of [['concept-inputs',inputs],['concept-outputs',outputs]]){
+  const panel=$(host);
+  panel.hidden=!list.length;
+  panel.replaceChildren(...list.map(({id,width,value})=>{
+   const signal=document.createElement('span');
+   signal.className='concept-signal';
+   const name=document.createElement('span'),reading=document.createElement('b');
+   name.textContent=id;
+   reading.textContent=fmt(value,width);
+   if(value===1&&width===1)reading.className='concept-high';
+   signal.append(name,reading);return signal;
+  }));
+ }
+}
+function openConceptLesson(focus=false){
+ const guide=Game.conceptGuides[level.id];
+ if(!guide)return;
+ const experience=Game.conceptExperience(level);
+ conceptRun={guide,experience,reading:experience.read(),index:0};
+ $('concept-title').textContent=guide.title;
+ $('concept-guide').hidden=false;
+ $('concept-reopen').hidden=true;
+ renderConceptLesson();
+ if(focus)$('concept-title').focus();
+}
+function dismissConceptLesson(){
+ if(!conceptRun)return;
+ seenConcepts.add(level.id);
+ try{localStorage.setItem('cm-seen-concepts',JSON.stringify([...seenConcepts]));}catch{}
+ conceptRun=null;
+ $('concept-guide').hidden=true;
+ $('concept-reopen').hidden=false;
+ $('concept-reopen').focus({preventScroll:true});
+}
+$('concept-action').onclick=()=>{
+ if(!conceptRun)return;
+ const step=conceptRun.guide.steps[conceptRun.index];
+ if(!step){dismissConceptLesson();return;}
+ conceptRun.reading=conceptRun.experience.apply(step);
+ conceptRun.index++;
+ renderConceptLesson();
+};
+$('concept-reopen').onclick=()=>openConceptLesson(true);
+$('concept-dismiss').onclick=dismissConceptLesson;
+function selectConceptLesson(){
+ conceptRun=null;
+ $('concept-guide').hidden=true;
+ const available=!!Game.conceptGuides[level.id]&&!inspectionStack.length;
+ $('concept-reopen').hidden=!available;
+ if(available&&guided&&!completed[level.id]&&!seenConcepts.has(level.id))openConceptLesson();
+}
 function setWorkshopView(editing){
  workshopEditing=editing;
  const playing=level.workshop&&!editing;
@@ -165,6 +292,8 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  if($('completion-dialog').open)$('completion-dialog').close();
  if(!keepContext)inspectionStack=[];multi.clear();
  stop();round=null;level=Game.levels.find(l=>l.id===id)||Game.levels[0];
+ beginnerObserved=false;beginnerPassed=false;
+ setBeginnerMode(guided&&Object.hasOwn(Game.beginnerGuides,level.id)&&!completed[level.id]&&!beginnerOptOut);
  if(!level.workshop&&Game.isGraded(level)&&(!guided||Game.guidedPath.includes(level))){
   learningLevelId=level.id;
   try{localStorage.setItem('cm-learning-level',level.id);}catch{}
@@ -223,6 +352,7 @@ function openLevel(id,fresh=false,keepContext=false,editor=false){
  if(level.demo)prepareStudio();
  if(light)prepareLight();
  setWorkshopView(editor||!!level.workshopBuildOf);
+ selectConceptLesson();
  renderNav();renderPassStatus();renderPalette();$('fit').click();renderTests();renderTrace();
 }
 function renderNav(){
@@ -251,6 +381,7 @@ function showTestIssue(message,label='',action=null){
  const status=$('completion-status');
  status.className='test-failed';status.textContent=message;
  testIssueAction.textContent=label;testIssueAction.hidden=!action;testIssueAction.onclick=action;
+ renderBeginnerGuide();
 }
 function blockTest(message,node){
  const part=doc.nodes.find(candidate=>candidate.id===node);
@@ -281,8 +412,10 @@ function completeLevel(detail,reward='',earned=null){
  clearTimeout(notify.timeout);
  $('toast').classList.remove('show');$('toast').textContent='';
  completed[level.id]=true;
+ beginnerPassed=true;
  persist();renderNav();renderPassStatus(detail);
  if(earned)renderPalette();
+ renderBeginnerGuide();
  const dialog=$('completion-dialog');
  if((!first&&!earned?.newUnlock)||dialog.open)return;
  const canAdvance=next&&!locked(next);
@@ -295,6 +428,13 @@ function completeLevel(detail,reward='',earned=null){
  $('completion-reward').textContent=reward;
  $('completion-unlock').hidden=!earned;
  $('completion-unlock-content').replaceChildren(...(earned?[componentCard(earned.spec)]:[]));
+ const learning={
+  nand:'下一关用一扇 NAND 搭出非门。你会用这些门继续搭出存储电路和 CPU。',
+  not:'下一关先用 NAND 得到结果，再接上你刚做的非门，把结果翻转成 AND。',
+  and:'入门完成。接下来用门电路搭加法器和寄存器，最后用自己搭的 CPU 运行汇编程序。'
+ }[level.id];
+ $('completion-learning').hidden=!learning;
+ if(learning)$('completion-learning-copy').textContent=learning;
  $('completion-progress').hidden=!lessons.includes(level);
  $('completion-count').textContent='已完成 '+done+' / '+lessons.length+' 项实验';
  $('completion-meter').max=lessons.length;
@@ -343,6 +483,13 @@ function componentCategory(type){
  return 'other';
 }
 function placeComponent(type,spec,position){
+ if(!position&&beginnerActive&&!inspectionStack.length){
+  const a=doc.nodes.find(n=>n.id==='A'),q=doc.nodes.find(n=>n.id==='Q');
+  if(a&&q){
+   const slots=[.31,.65].map(ratio=>({x:a.x+(q.x-a.x)*ratio,y:q.y}));
+   position=slots.find(slot=>doc.nodes.every(n=>Math.abs(n.x-slot.x)>=166||Math.abs(n.y-slot.y)>=112));
+  }
+ }
  const offset=doc.nodes.length%6*18;
  const x=position?.x??(viewport.width/2-camera.x)/camera.scale-73+offset;
  const y=position?.y??(viewport.height/2-camera.y)/camera.scale-35+offset;
@@ -355,6 +502,7 @@ function paletteButton(type,spec){
  const category=componentCategory(type);
  const b=button('',()=>placeComponent(type,spec),'component-entry');
  b.setAttribute('data-component-category',category);
+ b.dataset.guidePart=spec?.courseId==='not'?'NOT':type;
  const glyph=document.createElement('span');glyph.className='component-glyph';
  glyph.textContent=componentCategories.find(item=>item[0]===category)[1];
  glyph.setAttribute('aria-hidden','true');
@@ -454,11 +602,12 @@ function filterPalette(){
  const query=$('component-search').value.trim().toLowerCase();
  let count=0;
  for(const child of $('palette').children)if(child.tagName==='BUTTON'){
-  child.hidden=query?!((child.textContent+' '+child.title+' '+(child.componentAlias||'')).toLowerCase().includes(query)):child.componentCategory!==paletteCategory;
+  child.hidden=!(beginnerActive&&!inspectionStack.length)&&(query?!((child.textContent+' '+child.title+' '+(child.componentAlias||'')).toLowerCase().includes(query)):child.componentCategory!==paletteCategory);
   if(!child.hidden)count++;
  }
  for(const child of $('palette').children)if(child.id==='palette-empty')child.hidden=count>0;
  for(const child of $('palette-categories').children)child.setAttribute('aria-pressed',String(!query&&child.componentCategory===paletteCategory));
+ if(doc)renderBeginnerGuide();
 }
 $('component-search').oninput=filterPalette;
 $('tool-check').onclick=async()=>{
@@ -623,6 +772,7 @@ function renderSignalList(monitor,signals,empty){
     const i=width-1-position,led=signalLed();
     if(!editable){bits.append(led);return {led};}
     const toggle=button('',()=>toggleInputBit(id,i),'signal-toggle');
+    toggle.dataset.guideInput=id;
     const name=width===1?label:label+' 第 '+i+' 位';
     toggle.type='button';toggle.title=name+' · 点击切换';
     toggle.setAttribute('aria-label',name);toggle.append(led);bits.append(toggle);
@@ -822,7 +972,7 @@ function draw(){
      ?selectedWire?.from===n.id&&(selectedWire.output??0)===i?'source':null
      :selectedWire?.to===n.id&&selectedWire.pin===i?'target':null;
     const endpointLabel=endpoint==='source'?' · 选中导线起点':endpoint==='target'?' · 选中导线终点':'';
-    const circle=svg('circle',{cx,cy,r:6.5,class:`pin ${typeof v==='number'?(v?'high':'low'):''} ${pending?.id===n.id&&pending?.output===i&&output?'pending':''}`,tabindex:0,role:'button','aria-label':n.label+' '+(output?'输出 ':'输入 ')+p.name+' · '+p.width+' 位'+endpointLabel},g);
+    const circle=svg('circle',{cx,cy,r:6.5,class:`pin ${typeof v==='number'?(v?'high':'low'):''} ${pending?.id===n.id&&pending?.output===i&&output?'pending':''}`,tabindex:0,role:'button','data-guide-port':(output?'out-':'in-')+i,'aria-label':n.label+' '+(output?'输出 ':'输入 ')+p.name+' · '+p.width+' 位'+endpointLabel},g);
     if(endpoint){
      circle.setAttribute('data-wire-end',endpoint);
      svg('circle',{cx,cy,r:10,class:'wire-end-ring '+endpoint,'aria-hidden':'true'},g);
@@ -838,7 +988,12 @@ function draw(){
      doc.wires.push({id:'w'+Date.now()+'-'+serial++,from:pending.id,output:pending.output,to:n.id,pin:i});pending=null;edit();
     };
     circle.addEventListener('pointerdown',e=>e.stopPropagation());circle.onclick=e=>{e.stopPropagation();activate();};
-    circle.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}};
+    circle.onkeydown=e=>{
+     if(e.key==='Enter'||e.key===' '){
+      e.preventDefault();activate();
+      if(beginnerActive)beginnerTarget?.focus({preventScroll:true});
+     }
+    };
    });
   }
  }
@@ -856,6 +1011,7 @@ function draw(){
  remove.textContent=count>1?'删除 '+count+' 个元件':count===0?'删除所选':wireSelected?'删除连线':'删除元件';
  renderMonitor();
  renderReplay();
+ renderBeginnerGuide();
  if(detailTab==='component'&&!$('detail-body').hidden&&!$('inspector').contains?.(document.activeElement))renderInspector();
  if(usesMineDevice())renderMineDevice();else if(level.id==='mines')renderMines();
  if(Game.isComputer(level)){
@@ -1623,6 +1779,7 @@ try{
  if(['6','18','36','60'].includes(savedSpeed))testSpeed.value=savedSpeed;
 }catch{}
 const testFrameDelay=()=>1000/(Number(testSpeed.value)||18);
+const testCaseHoldDelay=()=>Math.max(130,testFrameDelay()*(beginnerActive?12:3));
 function renderTestPlayback(){
  const running=!!testPlayback;
  $('test-playback-progress').hidden=!running;
@@ -1657,7 +1814,7 @@ function advanceTestPlayback(){
  }
  run.revealed=run.index+1;
  renderReplay();renderTests();
- scheduleTestPlayback(Math.max(130,testFrameDelay()*3));
+ scheduleTestPlayback(testCaseHoldDelay());
 }
 function cancelTestPlayback(){
  if(!testPlayback)return;
@@ -1683,7 +1840,7 @@ testSpeed.onchange=()=>{
  try{localStorage.setItem('cm-test-speed',testSpeed.value);}catch{}
  if(testPlayback&&!testPlayback.paused){
   clearTimeout(testPlayback.timer);
-  scheduleTestPlayback(testPlayback.revealed>testPlayback.index?Math.max(130,testFrameDelay()*3):testFrameDelay());
+  scheduleTestPlayback(testPlayback.revealed>testPlayback.index?testCaseHoldDelay():testFrameDelay());
  }
 };
 $('test-playback-pause').onclick=()=>{
@@ -2022,7 +2179,8 @@ function showTutorialTopic(topic){
  for(const control of $('tutorial-topics').children)
   control.setAttribute('aria-pressed',String(control.dataset.tutorial===topic));
  const guide=tutorialFigures[topic];
- $('tutorial-sandbox').hidden=!!guide;
+ $('tutorial-intro').hidden=topic!=='beginner';
+ $('tutorial-sandbox').hidden=topic!=='sandbox';
  $('tutorial-figure').hidden=!guide;
  if(guide){
   const [file,alt,caption]=guide;
@@ -2036,12 +2194,13 @@ function showTutorialTopic(topic){
 }
 function openTutorial(topic){
  showTutorialTopic(topic);
+ $('tutorial-beginner').hidden=!guided||!Game.beginnerGuides[level.id]||!!inspectionStack.length||location.hash!=='#workbench';
  $('tutorial-dialog').showModal();
 }
 for(const control of $('tutorial-topics').children)
  control.onclick=()=>showTutorialTopic(control.dataset.tutorial);
 $('tutorial-open').onclick=()=>openTutorial(
- level.workshop==='light'?'light':level.workshop?'workshop':level.id==='sandbox'?'sandbox':'wiring'
+ level.workshop==='light'?'light':level.workshop?'workshop':level.id==='sandbox'?'sandbox':Game.beginnerGuides[level.id]?'beginner':'wiring'
 );
 $('sandbox-guide').onclick=()=>openTutorial('sandbox');
 $('tutorial-wiring').onclick=()=>{
