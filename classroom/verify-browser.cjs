@@ -86,6 +86,9 @@ async function run(){
   assert.match(await js("document.querySelector('#monitor-outputs').textContent"),/未连接/);
   await js("document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
   assert(await js("!document.querySelector('#completion-dialog').open && !completed.nand"));
+  assert.match(await js("document.querySelector('#completion-status').textContent"),/测试未开始.*Q 的 A 未连接/);
+  await js("document.querySelector('#test-issue-action').click()");
+  assert(await js("focused==='Q' && selected==='Q' && detailTab==='component'"));
   await js("document.querySelector('#palette button').click()");
   await js(`(() => {
    const added=doc.nodes.find(n=>n.type==='NAND').id;
@@ -136,6 +139,7 @@ async function run(){
   assert.equal(await js("document.querySelector('#toast').textContent"),'');
   assert.match(await js("document.querySelector('#completion-reward').textContent"),/已封装为「NAND」/);
   assert.deepEqual(await js("componentTruth({type:'CUSTOM'},library.find(spec=>spec.courseId==='nand')).map(row=>row.at(-1))"),[1,1,1,0]);
+  assert.match(await js("document.querySelector('#completion-unlock').textContent"),/与非门 NAND.*两个|与非门 NAND.*同为 1/);
   assert.match(await js("document.querySelector('#completion-next-name').textContent"),/已解锁「翻转/);
   await js("document.querySelector('#completion-next').click()");
   assert.match(await js("document.querySelector('#title').textContent"),/翻转/);
@@ -149,8 +153,12 @@ async function run(){
   assert.match(await js("document.querySelector('#replay-summary').textContent"),/预期 \[1\] · 当前 \[0\] · 输出不符/);
   await js("document.querySelector('#replay-close').click()");
   assert(await js("!replayCase && values.A[0]===0 && net.evaluate(state).inputs('Q')[0]===1"));
+  await js("document.querySelector('#test-issue-action').click()");
+  assert(await js("replayCase.inputs.A===1 && replayCase.inputs.B===0 && detailTab==='verify'"));
+  await js("document.querySelector('#replay-close').click()");
   await js("document.querySelector('#undo').click()");
   await js("Array.from(document.querySelectorAll('.wire-hit')).at(-1).dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+  assert(await js("document.querySelectorAll('.wire-end-ring').length===2 && document.querySelectorAll('.wire-end-label').length===2"));
   await js("document.querySelector('#wire-focus').click()");
   assert(await js("document.querySelector('#wire-focus').getAttribute('aria-pressed')==='true' && document.querySelectorAll('.wire.muted-wire').length===2"));
   await js("document.querySelector('#wire-focus').click()");
@@ -158,7 +166,7 @@ async function run(){
   await js("document.querySelector('#delete-selection').click();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
   assert(await js("doc.nodes.length===4 && doc.wires.length===2"));
   assert(await js("!document.querySelector('#completion-dialog').open && completed.nand"));
-  assert.equal(await js("document.querySelector('#completion-status').textContent"),'此前已通过');
+  assert.match(await js("document.querySelector('#completion-status').textContent"),/测试未开始.*未连接/);
   await js("document.querySelector('#undo').click();document.querySelector('#exhaustive').click()");
   for(let i=0;i<50&&!await js("document.querySelector('#results').textContent.includes('全部 4 组')");i++)await sleep(50);
   assert.match(await js("document.querySelector('#completion-status').textContent"),/本次通过 · 4 \/ 4 组穷举/);
@@ -249,6 +257,11 @@ async function run(){
   assert.match(await js("document.querySelector('#drill-question').textContent"),/八题全对/);
   assert(await js("document.querySelector('#completion-dialog').open"));
   assert.match(await js("document.querySelector('#completion-result').textContent"),/8 \/ 8 题答对 · 最佳用时/);
+  await js("openLevel('cpu',true);const branchWire=doc.wires.find(w=>w.from==='ctrl'&&w.to==='branch'&&w.pin===2);document.querySelector('.wire-hit[data-wire-id='+CSS.escape(branchWire.id)+']').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+  assert(await js("document.querySelectorAll('.wire-end-ring').length===2 && document.querySelector('#scene [data-id=ctrl] [data-wire-end=source]').getAttribute('aria-label').includes('BRANCH') && document.querySelector('#scene [data-id=branch] [data-wire-end=target]').getAttribute('aria-label').includes('输入 S')"));
+  assert(await js("document.querySelector('#scene [data-wire-end=source]').classList.contains('low') && getComputedStyle(document.querySelector('.wire-end-ring.target')).pointerEvents==='none'"));
+  await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  assert(await js("!document.querySelector('.wire-end-ring') && !document.querySelector('[data-wire-end]')"));
   await select('三十二位机硬件预算');await js("document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
   assert.match(await js("document.querySelector('#results').textContent"),/通过 4 \/ 4/);
   await js("document.querySelector('#completion-stay').click();document.querySelectorAll('#results td button')[1].click()");
@@ -419,6 +432,23 @@ async function run(){
   assert(await js("!location.hash && !document.querySelector('#landing').hidden && document.documentElement.scrollWidth<=window.innerWidth"));
   await js("document.querySelector('#landing-enter').click()");
   assert(await js("level.workshop==='light' && !document.querySelector('#workbench-shell').hidden"));
+  await js("guided=true;document.querySelector('#guided').checked=true;openLevel('not',true);document.querySelector('#unlocked-components-open').click()");
+  assert(await js("document.querySelector('#unlocked-components-dialog').open && !document.querySelector('#unlocked-components-list [data-course-id=not]')"));
+  await js("document.querySelector('#unlocked-components-close').click();doc=Game.lessonGuide.example(level);edit();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
+  assert.match(await js("document.querySelector('#completion-unlock').textContent"),/非门 NOT.*0 变 1.*输入 A 1 位/);
+  await js("document.querySelector('#completion-stay').click();openLevel('and',true);doc=Game.lessonGuide.example(level);edit();document.querySelector('#test').click();document.querySelector('#test-playback-finish').click()");
+  assert.match(await js("document.querySelector('#completion-unlock').textContent"),/与门 AND.*都为 1.*输入 A 1 位、B 1 位/);
+  assert(await js("document.querySelector('#completion-dialog').getBoundingClientRect().right<=window.innerWidth"));
+  await js("document.querySelector('#completion-stay').click();openLevel('or',true);document.querySelector('#component-search').value='与门';document.querySelector('#component-search').dispatchEvent(new Event('input'));document.querySelector('#unlocked-components-open').click()");
+  assert(await js("[...document.querySelectorAll('#palette button')].some(element=>!element.hidden&&element.textContent.includes('AND'))"));
+  assert(await js("document.querySelector('#unlocked-components-list [data-course-id=and]').textContent.includes('与门 AND') && document.querySelector('#unlocked-components-list [data-course-id=not]').textContent.includes('非门 NOT')"));
+  await js("document.querySelector('#unlocked-components-search').value='查无此物';document.querySelector('#unlocked-components-search').dispatchEvent(new Event('input'))");
+  assert.match(await js("document.querySelector('#unlocked-components-empty').textContent"),/没有找到/);
+  await js("document.querySelector('#unlocked-components-search').value='与门 AND';document.querySelector('#unlocked-components-search').dispatchEvent(new Event('input'))");
+  assert(await js("document.querySelectorAll('#unlocked-components-list article').length===1 && document.querySelector('.unlocked-ready').textContent==='本关可用'"));
+  await js("document.querySelector('#unlocked-components-list [data-course-id=and] button').click()");
+  assert(await js("!document.querySelector('#unlocked-components-dialog').open && doc.nodes.some(n=>n.type==='CUSTOM'&&n.spec.courseId==='and')"));
+  assert(await js("new Promise((resolve,reject)=>{const request=storageDatabase.transaction('save').objectStore('save').get('profile');request.onsuccess=()=>resolve(request.result.completed.and&&request.result.library.some(spec=>spec.courseId==='not'));request.onerror=reject;})"));
   assert.deepEqual(errors,[]);console.log('PASS Edge: landing, guided circuits, eight workshops, guides and downloads');
   await send('Browser.close').catch(()=>{});
  }finally{

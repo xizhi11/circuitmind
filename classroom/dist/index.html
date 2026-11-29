@@ -140,7 +140,7 @@
 
   <main class="workbench">
     <section class="mission">
-      <div class="mission-objective"><span id="tag" class="eyebrow"></span><h2 class="mission-label">关卡目标</h2><p id="description"></p><p id="completion-status" role="status"></p><p id="optimization-status" hidden></p></div>
+      <div class="mission-objective"><span id="tag" class="eyebrow"></span><h2 class="mission-label">关卡目标</h2><p id="description"></p><div class="mission-feedback"><p id="completion-status" role="status"></p><button id="test-issue-action" type="button" hidden></button></div><p id="optimization-status" hidden></p></div>
       <div class="actions mission-actions"><button id="lesson-hint-open" type="button" aria-haspopup="dialog">提示</button><button id="sandbox-guide" class="primary" type="button" hidden>新手搭建</button><button id="test" class="primary" aria-describedby="description">运行测试</button><label id="test-speed-label" class="test-speed-label">测试速度 <select id="test-speed"><option value="6">慢速</option><option value="18" selected>标准</option><option value="36">快速</option><option value="60">极速</option></select></label><button id="next-level" hidden>下一关</button><button id="workshop-view" hidden>编辑电路与汇编</button><button id="workshop-guide" hidden>技术说明与搭建</button></div>
     </section>
     <section id="pixel-challenge" aria-labelledby="pixel-title" hidden>
@@ -262,7 +262,7 @@
     <div id="palette-categories" class="category-list" aria-label="元件分类"></div>
     <div class="palette-tools"><input id="component-search" type="search" placeholder="搜索元件" aria-label="搜索元件或引脚"></div>
     <div class="palette" id="palette"></div>
-    <div class="library-actions"><button id="package">封装元件</button><button id="reference-library">参考电路</button></div>
+    <div class="library-actions"><button id="unlocked-components-open" type="button" aria-haspopup="dialog">已解锁元件</button><button id="package">封装元件</button><button id="reference-library">参考电路</button></div>
   </aside>
 
   <section class="detail-drawer" aria-label="电路详情">
@@ -347,6 +347,10 @@
   <div class="completion-heading"><span class="completion-mark" aria-hidden="true">✓</span><h2 id="completion-title"></h2></div>
   <p id="completion-result"></p>
   <p id="completion-reward"></p>
+  <section id="completion-unlock" aria-labelledby="completion-unlock-title" hidden>
+    <h2 id="completion-unlock-title">已解锁元件</h2>
+    <div id="completion-unlock-content"></div>
+  </section>
   <div class="completion-progress" id="completion-progress">
     <label for="completion-meter" id="completion-count"></label>
     <progress id="completion-meter"></progress>
@@ -356,6 +360,12 @@
     <button id="completion-stay" type="button" autofocus>留在本关</button>
     <button id="completion-next" class="primary" type="button"></button>
   </div>
+</dialog>
+<dialog id="unlocked-components-dialog" aria-labelledby="unlocked-components-title">
+  <div class="dialog-heading"><h2 id="unlocked-components-title">已解锁元件</h2><button id="unlocked-components-close" type="button" autofocus>关闭</button></div>
+  <label id="unlocked-components-search-label">搜索已解锁元件 <input id="unlocked-components-search" type="search" placeholder="例如 AND 或与门"></label>
+  <p id="unlocked-components-empty">通过搭建关卡后，成功封装的元件会出现在这里。</p>
+  <div id="unlocked-components-list"></div>
 </dialog>
 <dialog id="workshop-dialog" aria-labelledby="workshop-title">
   <div class="dialog-heading"><h2 id="workshop-title">创意工坊</h2><button id="close-workshop" type="button">关闭</button></div>

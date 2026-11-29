@@ -150,7 +150,10 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pin.high { fill: #9de1ab; }
 .pin.low { fill: #ce6975; }
 .pin.pending { stroke: #f1c182; stroke-width: 3; }
+.wire-end-ring { fill: none; stroke: #efcf94; stroke-width: 2.2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.wire-end-ring.target { stroke-dasharray: 4 2; }
 .pin-label { fill: #cbd9e8; font: 11px var(--mono); pointer-events: none; }
+.pin-label.wire-end-label { fill: #ffedc8; font-weight: 700; }
 .wire { --signal: #86aebc; fill: none; stroke: var(--signal); stroke-width: 2; opacity: .66; pointer-events: none; stroke-linejoin: round; }
 .wire.orange, .wire-junction.orange { --signal: #b9a082; }
 .wire.green, .wire-junction.green { --signal: #99b298; }
@@ -490,3 +493,20 @@ dialog p { color: var(--muted); }
 .wire-gap.bus { stroke-width: 7.5; }
 .wire.muted-wire { opacity: .14; }
 #wire-focus[aria-pressed="true"] { color: #efe0bf; background: #494139; border-color: #b09c76; }
+#completion-dialog:has(#completion-unlock:not([hidden])) { width: min(530px,94vw); }
+#completion-unlock { margin-top: 12px; }
+#completion-unlock-title { margin-bottom: 5px; color: #b9dec5; font-size: .87rem; }
+#unlocked-components-dialog { width: min(620px,94vw); }
+#unlocked-components-list { display: grid; gap: 8px; }
+.unlocked-component-card { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid #527168; border-radius: 6px; background: #20373b; }
+.unlocked-component-card h3 { color: #d4ebdc; font-size: 1.02rem; }
+.unlocked-component-card p { color: #d3e0e7; font-size: .89rem; line-height: 1.5; overflow-wrap: anywhere; }
+.unlocked-component-card .unlocked-pins { font: .84rem/1.55 var(--mono); color: #b7d8e3; }
+.unlocked-component-card .unlocked-location { color: #b8cdc6; }
+.unlocked-component-card button { justify-self: start; }
+.mission-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+#test-issue-action { font-size: .82rem; color: #f1d9c8; }
+#unlocked-components-search-label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; color: #d3e0e7; font-size: .9rem; }
+#unlocked-components-search { flex: 1 1 145px; }
+.unlocked-component-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.unlocked-ready { color: #b3e1c0; border: 1px solid #527b66; border-radius: 4px; font-size: .75rem; padding: 0 5px; white-space: nowrap; }

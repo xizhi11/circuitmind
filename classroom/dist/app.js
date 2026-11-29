@@ -246,20 +246,45 @@ function renderNav(){
  const next=nextLevel();
  $('next-level').hidden=!next||!!locked(next)||(!completed[level.id]&&Game.isGraded(level));
 }
+const testIssueAction=$('test-issue-action');
+function showTestIssue(message,label='',action=null){
+ const status=$('completion-status');
+ status.className='test-failed';status.textContent=message;
+ testIssueAction.textContent=label;testIssueAction.hidden=!action;testIssueAction.onclick=action;
+}
+function blockTest(message,node){
+ const part=doc.nodes.find(candidate=>candidate.id===node);
+ showTestIssue('测试未开始 · '+message,part?'定位元件':'',part?()=>{
+  focused=selected=part.id;multi.clear();
+  const x=camera.x+(part.x+73)*camera.scale,y=camera.y+(part.y+nodeHeight(part)/2)*camera.scale;
+  if(x<60||x>viewport.width-60||y<45||y>viewport.height-45){
+   camera.x=viewport.width/2-(part.x+73)*camera.scale;
+   camera.y=viewport.height/2-(part.y+nodeHeight(part)/2)*camera.scale;
+  }
+  showDetails('component');draw();board.scrollIntoView?.({block:'nearest'});
+ }:null);
+ if(part){focused=selected=part.id;multi.clear();draw();}
+}
+function showFailedCase(index,message){
+ showTestIssue(message,'查看首个失败用例',()=>{showDetails('verify');replay(index);});
+ replay(index);
+}
 function renderPassStatus(detail=''){
+ testIssueAction.hidden=true;testIssueAction.onclick=null;
  const status=$('completion-status');
  status.className=detail?'current':'';
  status.textContent=detail?'本次通过 · '+detail:completed[level.id]?'此前已通过':'';
 }
-function completeLevel(detail,reward=''){
+function completeLevel(detail,reward='',earned=null){
  const first=!completed[level.id];
  const next=nextLevel(),wasLocked=next&&locked(next);
  clearTimeout(notify.timeout);
  $('toast').classList.remove('show');$('toast').textContent='';
  completed[level.id]=true;
  persist();renderNav();renderPassStatus(detail);
+ if(earned)renderPalette();
  const dialog=$('completion-dialog');
- if(!first||dialog.open)return;
+ if((!first&&!earned?.newUnlock)||dialog.open)return;
  const canAdvance=next&&!locked(next);
  const lessons=visibleLessons().filter(Game.isGraded);
  const done=lessons.filter(l=>completed[l.id]).length;
@@ -268,6 +293,8 @@ function completeLevel(detail,reward=''){
  const lead=level.drill?'':Game.isComputer(level)?'程序跑通了！':'搭对了！';
  $('completion-result').textContent=lead+detail+'。';
  $('completion-reward').textContent=reward;
+ $('completion-unlock').hidden=!earned;
+ $('completion-unlock-content').replaceChildren(...(earned?[componentCard(earned.spec)]:[]));
  $('completion-progress').hidden=!lessons.includes(level);
  $('completion-count').textContent='已完成 '+done+' / '+lessons.length+' 项实验';
  $('completion-meter').max=lessons.length;
@@ -332,6 +359,7 @@ function paletteButton(type,spec){
  glyph.textContent=componentCategories.find(item=>item[0]===category)[1];
  glyph.setAttribute('aria-hidden','true');
  b.append(glyph,spec?.name||type);b.componentCategory=category;
+ b.componentAlias=spec?Game.courseComponentGuide(spec.courseId)?.[0]??'':'';
  const d=spec||definition({type});
  b.title=d.inputs.map(p=>p.name+' '+p.width+' 位').join(' / ')+' → '+d.outputs.map(p=>p.name+' '+p.width+' 位').join(' / ');
  b.draggable=true;
@@ -347,7 +375,63 @@ function offeredModules(){
  if(!guided||!level.courseParts)return library;
  return library.filter(spec=>completed[spec.courseId]&&level.courseModules.includes(spec.courseId));
 }
+function earnedComponents(){
+ return library.filter(spec=>spec.courseId&&completed[spec.courseId]);
+}
+function componentCard(spec,place=false){
+ const [name,behavior,usage]=Game.courseComponentGuide(spec.courseId)??[
+  spec.name,'这个元件保存了通关时验证过的电路。','按下方引脚名称和位宽接线，接好输入后检查输出。'
+ ];
+ const article=document.createElement('article');
+ article.className='unlocked-component-card';
+ article.setAttribute('data-course-id',spec.courseId);
+ const heading=document.createElement('h3');heading.textContent=name;
+ const available=place&&offeredModules().includes(spec);
+ if(available){const badge=document.createElement('span');badge.className='unlocked-ready';badge.textContent='本关可用';heading.append(badge);}
+ const summary=document.createElement('p');summary.textContent=behavior;
+ const instructions=document.createElement('p'),rule=document.createElement('strong');
+ rule.textContent='接线规则　';instructions.append(rule,usage);
+ const pinList=pins=>pins.map(pin=>pin.name+' '+pin.width+' 位').join('、')||'无';
+ const pins=document.createElement('p');pins.className='unlocked-pins';
+ pins.textContent='输入 '+pinList(spec.inputs)+' · 输出 '+pinList(spec.outputs);
+ article.append(heading,summary,pins,instructions);
+ const future=Game.guidedPath.filter(lesson=>lesson.courseModules?.includes(spec.courseId));
+ const location=document.createElement('p');location.className='unlocked-location';
+ location.textContent=future.length
+  ?'可在「'+future.slice(0,2).map(lesson=>lesson.title).join('」「')+'」'+(future.length>2?'等关卡':'')+'和自由实验室中复用。进入关卡后，在右侧元件库选「自定义」。'
+  :'可在自由实验室和允许使用该元件的关卡中复用。打开右侧元件库的「自定义」即可找到。';
+ article.append(location);
+ if(available){
+  article.append(button('放到画布',()=>{$('unlocked-components-dialog').close();placeComponent('CUSTOM',spec);}));
+ }else if(place){
+  const note=document.createElement('p');note.className='unlocked-location';
+  note.textContent='本关指定了其他元件。这个元件可在自由实验室使用。';article.append(note);
+ }
+ return article;
+}
+const unlockedSearch=$('unlocked-components-search');
+function renderUnlockedComponents(){
+ const earned=earnedComponents(),usable=new Set(offeredModules());
+ const query=unlockedSearch.value.trim().toLowerCase();
+ const matches=earned.filter(spec=>{
+  const guide=Game.courseComponentGuide(spec.courseId);
+  return [spec.name,...(guide??[])].some(text=>text.toLowerCase().includes(query));
+ }).reverse().sort((a,b)=>Number(usable.has(b))-Number(usable.has(a)));
+ $('unlocked-components-list').replaceChildren(...matches.map(spec=>componentCard(spec,true)));
+ const empty=$('unlocked-components-empty');
+ empty.hidden=matches.length>0;
+ if(!empty.hidden)empty.textContent=earned.length?'没有找到匹配的元件。':'通过搭建关卡后，成功封装的元件会出现在这里。';
+ $('unlocked-components-search-label').hidden=earned.length===0;
+}
+unlockedSearch.oninput=renderUnlockedComponents;
+$('unlocked-components-open').onclick=()=>{
+ unlockedSearch.value='';renderUnlockedComponents();
+ $('unlocked-components-dialog').showModal();
+};
+$('unlocked-components-close').onclick=()=>$('unlocked-components-dialog').close();
 function renderPalette(){
+ const count=earnedComponents().length;
+ $('unlocked-components-open').textContent='已解锁元件'+(count?' · '+count:'');
  $('reference-library').hidden=!!(guided&&level.courseParts);
  $('palette').replaceChildren();
  const allowed=[...new Set(allowedTypes())],modules=offeredModules();
@@ -370,7 +454,7 @@ function filterPalette(){
  const query=$('component-search').value.trim().toLowerCase();
  let count=0;
  for(const child of $('palette').children)if(child.tagName==='BUTTON'){
-  child.hidden=query?!((child.textContent+' '+child.title).toLowerCase().includes(query)):child.componentCategory!==paletteCategory;
+  child.hidden=query?!((child.textContent+' '+child.title+' '+(child.componentAlias||'')).toLowerCase().includes(query)):child.componentCategory!==paletteCategory;
   if(!child.hidden)count++;
  }
  for(const child of $('palette').children)if(child.id==='palette-empty')child.hidden=count>0;
@@ -697,7 +781,8 @@ function draw(){
  const focusable=doc.wires.some(keepWire);
  $('wire-focus').disabled=!focusable;
  $('wire-focus').setAttribute('aria-pressed',String(wireFocus&&focusable));
- const wires=[...doc.wires.filter(w=>w.id!==selected),...doc.wires.filter(w=>w.id===selected)];
+ const selectedWire=doc.wires.find(w=>w.id===selected);
+ const wires=selectedWire?[...doc.wires.filter(w=>w!==selectedWire),selectedWire]:doc.wires;
  for(const w of wires){
   const a=nodes.get(w.from),b=nodes.get(w.to);if(!a||!b)continue;
   const [x,y]=portPosition(a,w.output??0,true),[tx,ty]=portPosition(b,w.pin,false);
@@ -733,10 +818,18 @@ function draw(){
    const ports=output?d.outputs:d.inputs;
    ports.forEach((p,i)=>{
     const [cx,cy]=portPosition(n,i,output);const w=output?null:sourceOf(n.id,i);const v=output?values[n.id]?.[i]:w?wireValue(w):undefined;
-    const circle=svg('circle',{cx,cy,r:6.5,class:`pin ${typeof v==='number'?(v?'high':'low'):''} ${pending?.id===n.id&&pending?.output===i&&output?'pending':''}`,tabindex:0,role:'button','aria-label':n.label+' '+(output?'输出 ':'输入 ')+p.name+' · '+p.width+' 位'},g);
+    const endpoint=output
+     ?selectedWire?.from===n.id&&(selectedWire.output??0)===i?'source':null
+     :selectedWire?.to===n.id&&selectedWire.pin===i?'target':null;
+    const endpointLabel=endpoint==='source'?' · 选中导线起点':endpoint==='target'?' · 选中导线终点':'';
+    const circle=svg('circle',{cx,cy,r:6.5,class:`pin ${typeof v==='number'?(v?'high':'low'):''} ${pending?.id===n.id&&pending?.output===i&&output?'pending':''}`,tabindex:0,role:'button','aria-label':n.label+' '+(output?'输出 ':'输入 ')+p.name+' · '+p.width+' 位'+endpointLabel},g);
+    if(endpoint){
+     circle.setAttribute('data-wire-end',endpoint);
+     svg('circle',{cx,cy,r:10,class:'wire-end-ring '+endpoint,'aria-hidden':'true'},g);
+    }
     const sharedRow=Boolean((output?d.inputs:d.outputs)[i]);
     const label=sharedRow&&p.width>1?p.name:p.name+' '+fmt(v,p.width);
-    svg('text',{x:cx+(output?-11:11),y:cy+4,'text-anchor':output?'end':'start',class:'pin-label'},g).textContent=label;
+    svg('text',{x:cx+(output?-11:11),y:cy+4,'text-anchor':output?'end':'start',class:endpoint?'pin-label wire-end-label':'pin-label'},g).textContent=label;
     const activate=()=>{
      if(output){pending=pending?.id===n.id&&pending?.output===i?null:{id:n.id,output:i,width:p.width};multi.clear();selected=n.id;showDetails('component');draw();return;}
      if(!pending){multi.clear();selected=w?.id||n.id;showDetails('component');draw();return;}
@@ -756,7 +849,7 @@ function draw(){
  $('status').className=net.error?'error':'';
  $('tick').textContent='周期 '+ticks;
  $('undo').disabled=!history.length;$('redo').disabled=!future.length;
- const wireSelected=doc.wires.some(w=>w.id===selected);
+ const wireSelected=!!selectedWire;
  const count=multi.size+Number((wireSelected||nodes.has(selected))&&!multi.has(selected));
  const remove=$('delete-selection');
  remove.disabled=count===0;
@@ -1579,9 +1672,7 @@ function finishTestPlayback(){
   draw();recordPass(testCases.length);
  }else{
   const passed=testCases.length-testCases.filter(row=>!row.pass).length;
-  const status=$('completion-status');
-  status.className='test-failed';status.textContent='通过 '+passed+' / '+testCases.length+' 组 · 已定位首个失败用例';
-  replay(failure);
+  showFailedCase(failure,'通过 '+passed+' / '+testCases.length+' 组 · 第 '+(failure+1)+' 组未通过');
  }
 }
 function startTestPlayback(){
@@ -1612,7 +1703,7 @@ function exhaustiveWidths(){
 }
 function recordPass(total,exhaustive=false){
  focused=null;
- let reward='';
+ let reward='',earned=null;
  if(level.inputs&&level.outputs){
   try{
    const spec=Circuit.encapsulate(doc,level.courseName||level.title);spec.courseId=level.id;
@@ -1623,8 +1714,8 @@ function recordPass(total,exhaustive=false){
    const index=library.findIndex(item=>item.courseId===level.id);
    if(index>=0||library.length<100){
     library[index>=0?index:library.length]=spec;
-    reward='已封装为「'+spec.name+'」，后续允许使用它的关卡可以直接复用。';
-    renderPalette();
+    reward='已封装为「'+spec.name+'」。';
+    earned={spec,newUnlock:index<0};
    }
   }catch{/* A valid large interface may exceed the chip packaging limit. */}
  }
@@ -1640,7 +1731,7 @@ function recordPass(total,exhaustive=false){
  renderTests();
  const detail=total+' / '+total+(exhaustive?' 组穷举输入符合预期':' 组测试通过');
  $('hint').textContent=reward||detail+'。';
- completeLevel(detail,reward);
+ completeLevel(detail,reward,earned);
  if(level.areaChallenge&&!$('optimization-status').hidden)$('optimization-status').textContent='选做优化 · 上次通过 '+net.expandedCount+' 个展开元件 · 个人最佳 '+optimizationBest[level.id]+' 个。';
 }
 function courseViolation(){
@@ -1658,9 +1749,9 @@ $('exhaustive').onclick=async()=>{
  restoreLive();testIndex=-1;showDetails('verify');
  const widths=exhaustiveWidths();if(!widths)return;
  renderPassStatus();
- if(net.error){notify(net.error);return;}
- const violation=courseViolation();if(violation){notify(violation);return;}
- if(!level.outputs.every(id=>net.incoming.has(id)&&net.incoming.get(id).length)){notify('请保留关卡输出端口');return;}
+ if(net.error){blockTest(net.error,net.node);return;}
+ const violation=courseViolation();if(violation){blockTest(violation);return;}
+ if(!level.outputs.every(id=>net.incoming.has(id)&&net.incoming.get(id).length)){blockTest('请保留关卡输出端口');return;}
  stop();const attempt=++testAttempt,testingNet=net,total=2**widths.reduce((a,b)=>a+b,0),initial=net.initial();
  let last;
  for(let row=0;row<total;row++){
@@ -1674,7 +1765,7 @@ $('exhaustive').onclick=async()=>{
   const input=Object.fromEntries(level.inputs.map((id,i)=>[id,args[i]]));
   const r=net.evaluate(initial,input),actual=level.outputs.map(id=>r.inputs(id)[0]),expected=level.expect(args);
   last={input,actual,expected,replay:{inputs:input,steps:0},pass:actual.every((v,i)=>v===expected[i])};
-  if(!last.pass){testCases=[last];replay(0);notify('找到反例，已检查 '+(row+1)+' 组输入');return;}
+  if(!last.pass){testCases=[last];showFailedCase(0,'找到反例 · 已检查 '+(row+1)+' 组输入');return;}
  }
  testCases=[last];recordPass(total,true);
  $('results').textContent='全部 '+total+' 组输入符合预期。';
@@ -1684,9 +1775,9 @@ $('test').onclick=async()=>{
  renderPassStatus();
  const attempt=++testAttempt,testingNet=net;
  stop();
- if(net.error){selected=net.node;draw();notify(net.error);return;}
- if(![...(level.inputs||[]),...(level.outputs||[])].every(id=>doc.nodes.some(n=>n.id===id))){notify('缺少实验端口，请恢复关卡或保留原输入输出。');return;}
- const violation=courseViolation();if(violation){notify(violation);return;}
+ if(net.error){blockTest(net.error,net.node);return;}
+ if(![...(level.inputs||[]),...(level.outputs||[])].every(id=>doc.nodes.some(n=>n.id===id))){blockTest('缺少实验端口，请恢复关卡或保留原输入输出。');return;}
+ const violation=courseViolation();if(violation){blockTest(violation);return;}
  testCases=[];let testState=net.initial();
  const inputs=level.verify?[]:level.vectors?level.vectors.map(v=>v.input):level.sequence||Array.from({length:2**(level.inputs||[]).length},(_,i)=>Object.fromEntries((level.inputs||[]).map((id,k)=>[id,(i>>(level.inputs.length-1-k))&1])));
  if(level.verify){
