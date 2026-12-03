@@ -123,6 +123,7 @@ function compileCurrent(reset=true){
  if(reset){ticks=0;records=[];terminal='';deviceScreen=[];pendingKeys=[];$('step-summary').textContent='';peripheral=level.createDevice?.(level.workshop==='maze'?mazeMapIndex:0)??null;state=net.error?{}:net.initial();}
  if(reset){
   studio=level.demo?{auto:false,mask:0,keys:0,nextAt:0,budget:0,status:'',link:level.demo==='link'?Game.workshopKit.transport():null}:null;
+  if(level.demo==='ray')studio.ray=Game.rayView.session();
   if(level.demo==='shell'&&state.storage)state.storage=Game.workshopKit.diskImage();
   light=level.workshop==='light'?{output:null,trail:[]}:null;
  }
@@ -566,7 +567,7 @@ function componentCategory(type){
  if(type==='CUSTOM')return 'custom';
  if(/^(IN|OUT)(8|16|32)?$/.test(type)||['BIT','SCREEN8'].includes(type))return 'io';
  if(['NAND','NOT','AND','OR','XOR','NOR','XNOR'].includes(type))return 'logic';
- if(/^(ADD|SUB|AND|OR|XOR|NOT|EQ|LT|SHL|SHR|MUX|SPLIT|JOIN|BUS|TRI)\d+$/.test(type)||type==='ALU8'||type==='CONST')return 'word';
+ if(/^(ADD|SUB|AND|OR|XOR|NOT|EQ|LT|SHL|SHR|MUX|SPLIT|JOIN|BUS|TRI|LOW|ZEXT)\d+$/.test(type)||type==='ALU8'||type==='CONST')return 'word';
  return 'other';
 }
 function placeComponent(type,spec,position){
@@ -2406,6 +2407,10 @@ function prepareStudio(){
  const display=$('studio-display'),extra=$('studio-extra');
  display.replaceChildren();extra.replaceChildren();
  $('studio-next-frame').hidden=!studioAutomatic();
+ if(level.demo==='ray'){
+  display.className='studio-display studio-ray';
+  Game.rayView.prepare(display,extra);return;
+ }
  if(level.demo==='lander'||level.demo==='cube'){
   const canvas=document.createElement('canvas');
   canvas.width=kit.screenWidth;canvas.height=kit.screenHeight;
@@ -2470,6 +2475,7 @@ function studioText(memory){
  return output;
 }
 function renderStudio(){
+ if(level.demo==='ray'){Game.rayView.render();return;}
  const memory=state.ram||{},model=kit.model;
  const run=$('studio-run'),next=$('studio-next-frame'),single=$('studio-step');
  run.disabled=!!studioResult()||!studioAutomatic()&&!studioBusy();
@@ -2512,12 +2518,14 @@ function renderStudio(){
  status.className=studioResult()===1?'workshop-win':'';
 }
 $('studio-run').onclick=()=>{
+ if(level.demo==='ray'){Game.rayView.toggle();return;}
  if(timer){stop();draw();return;}
  if(level.demo==='rhythm')tryStudioAudio();
  startStudio(studioAutomatic()?'play':'command');
 };
 $('studio-next-frame').onclick=()=>{if(level.demo==='rhythm')tryStudioAudio();startStudio('frame');};
 $('studio-step').onclick=()=>{
+ if(level.demo==='ray'){Game.rayView.single();return;}
  if(!studioBusy()&&studioAutomatic()&&!queueStudioFrame())return;
  if(level.demo==='rhythm')tryStudioAudio();
  step();
@@ -2655,6 +2663,7 @@ function renderDebugger(){
 }
 function renderScreen(){
  display.hidden=usesMineDevice()||level.id==='mines';if(display.hidden)return;
+ if(level.demo==='ray'){Game.rayView.paint(display,state.ram,studio.ray.selected);return;}
  if(level.demo==='lander'||level.demo==='cube'){paintStudioFrame(display,state.ram||{},level.demo==='lander');return;}
  const ctx=display.getContext('2d');if(!ctx)return;
  if(level.machine==='symphony'){

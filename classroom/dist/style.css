@@ -271,6 +271,18 @@ th { color: var(--muted); font-weight: 400; }
 .studio-controls :is(button,select)[aria-pressed="true"] { background: #304a40; border-color: var(--mint); color: #def6e0; }
 .studio-screen { display: block; width: min(100%, 480px); height: auto; margin: auto; background: var(--deep); border: 1px solid var(--line); image-rendering: pixelated; }
 .studio-display { margin-block: 9px; }
+.studio-ray { display: grid; grid-template-columns: minmax(0, 480px) minmax(185px, 300px); align-items: start; gap: 14px; }
+.ray-stage { min-width: 0; margin: 0; }
+.ray-stage canvas { width: 100%; cursor: crosshair; border-color: #687e9a; }
+.ray-stage canvas:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+.ray-stage progress { display: block; width: 100%; height: 8px; margin-top: 4px; accent-color: var(--mint); }
+.ray-caption { color: var(--muted); margin-top: 5px; font-size: .82rem; }
+.ray-inspector h3 { margin: 0 0 6px; }
+.ray-metric { margin-top: 10px; color: #a9e1e2; overflow-wrap: anywhere; }
+.ray-metric:empty { display: none; }
+.ray-goal { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+#ray-beacon { margin-top: 7px; }
+@media (max-width: 690px) { .studio-ray { grid-template-columns: minmax(0,1fr); } }
 .studio-link { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .studio-link h3 { margin-bottom: 6px; }
 .studio-grid { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 4px; max-width: 370px; }

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const C=require('./dist/circuit.js');
-global.Circuit=C;require('./dist/levels.js');require('./dist/campaign.js');require('./dist/references.js');require('./dist/overture.js');require('./dist/symphony.js');require('./dist/mines32.js');require('./dist/course.js');require('./dist/devices.js');require('./dist/workshop.js');require('./dist/light-workshop.js');require('./dist/workshop-guides.js');require('./dist/lesson-guides.js');
+global.Circuit=C;require('./dist/levels.js');require('./dist/campaign.js');require('./dist/references.js');require('./dist/overture.js');require('./dist/symphony.js');require('./dist/mines32.js');require('./dist/course.js');require('./dist/devices.js');require('./dist/workshop.js');require('./dist/workshop-ray.js');require('./dist/light-workshop.js');require('./dist/workshop-guides.js');require('./dist/lesson-guides.js');
 const {node:n,wire:w}=Game;
 let checks=0;
 function test(name,fn){fn();checks++;process.stdout.write('PASS '+name+'\n');}
@@ -174,9 +174,9 @@ test('light workshop routes three puzzles with gates and latches its result',()=
  }
  assert.equal(simulate(0,[],{'ray-count':63}).loop,1);
 });
-test('all eight workshops have guides and separate build slots',()=>{
+test('all workshops have guides and separate build slots',()=>{
  const {originals,guides,markdown}=Game.workshopGuides;
- assert.equal(originals.length,8);
+ assert.equal(originals.length,9);
  for(const work of originals){
   assert(guides[work.id].steps.length>=3);
   const guide=markdown(work);
@@ -184,6 +184,33 @@ test('all eight workshops have guides and separate build slots',()=>{
   if(work.program)assert(guide.includes(work.program));else assert(!guide.includes('参考汇编'));
   assert(Game.levels.some(l=>l.workshopBuildOf===work.id));
  }
+});
+test('voxel city renders from Symphony and its axis coprocessor',()=>{
+ const ray=Game.rayWorkshop,chip=net(ray.axisSelector().circuit);
+ for(const X of [0,12,255])for(const Y of [0,12,255])for(const Z of [0,12,255]){
+  const axis=[X,Y,Z].indexOf(Math.min(X,Y,Z));
+  assert.equal(chip.evaluate(undefined,{X,Y,Z}).inputs('axis')[0],axis);
+ }
+ const cpu=net(ray.build()),total=ray.width*ray.height;
+ function render(lamp,accelerated){
+  const initial=ray.initialize(cpu,lamp,accelerated);
+  const run=cpu.clockSequence(initial);
+  const first=run(1);
+  assert.deepEqual(first.values,cpu.tick(initial).values);
+  const latest=run(700000,state=>!state.ram[command]);
+  assert.equal(latest.state.ram[command],0);
+  const pixels=Array.from({length:total},(_,i)=>ray.pixelInfo(latest.state,i));
+  assert(pixels.every(Boolean));
+  return {pixels,cycles:latest.cycles+first.cycles};
+ }
+ const software=render('west',false),hardware=render('west',true),east=render('east',true);
+ assert.deepEqual(hardware.pixels,software.pixels);
+ assert(hardware.cycles<software.cycles);
+ const beacon=11*ray.width+18;
+ assert.equal(hardware.pixels[beacon].material,6);
+ assert.equal(hardware.pixels[beacon].shadow,true);
+ assert.equal(east.pixels[beacon].shadow,false);
+ assert.notEqual(hardware.pixels[beacon].color,east.pixels[beacon].color);
 });
 test('full adder, every truth-table row',()=>{
  const a=net(Game.fullAdder());

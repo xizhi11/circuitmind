@@ -55,6 +55,8 @@ types.IN32={inputs:[],outputs:[port('Q',32)],evaluate:(_,n)=>[n.value||0]};
 types.OUT32={inputs:[port('A',32)],outputs:[],evaluate:()=>[]};
 types.REG32={inputs:[port('D',32),port('EN')],outputs:[port('Q',32)],stateful:true};
 types.BUF32={inputs:[port('A',32)],outputs:[port('Q',32)],evaluate:([v])=>[v]};
+types.LOW8={inputs:[port('字',32)],outputs:[port('低八位',8)],evaluate:([v])=>[v&255]};
+types.ZEXT32={inputs:[port('字节',8)],outputs:[port('字',32)],evaluate:([v])=>[v]};
 types.ROM32={inputs:[port('PC',32)],outputs:[port('IR',32)],evaluate:([pc],n)=>[(n.program||[])[pc>>>2]||0]};
 types.RAM32={inputs:[port('地址',32),port('数据',32),port('写入'),port('字节数',8)],outputs:[port('读出',32)],stateful:true,memory:true};
 const registers=new Set(['CLOCK','DELAY','REG','REG8','REG32']);
@@ -185,8 +187,8 @@ function compileFlat(nodes,wires,options){
   }
   return {values,inputs};
  }
- function tick(state,overrides={}){
-  const before=evaluate(state,overrides),next={...state},writes=[];
+ function commit(state,before){
+  const next={...state},writes=[];
   for(const n of clocked){
    if(n.type==='CLOCK'){next[n.id]=1-(state[n.id]??0);continue;}
    const input=before.inputs(n.id);
@@ -203,9 +205,25 @@ function compileFlat(nodes,wires,options){
     next[n.id]=[...state[n.id]];next[n.id][address]=input[1];writes.push({id:n.id,address,value:input[1]});
    }
   }
-  return {state:next,writes,...evaluate(next,overrides)};
+  return {state:next,writes};
  }
- return {initial,evaluate,tick,incoming,engine:compiled?'WebAssembly':'JavaScript'};
+ function tick(state,overrides={}){
+  const next=commit(state,evaluate(state,overrides));
+  return {...next,...evaluate(next.state,overrides)};
+ }
+ function clockSequence(state,overrides={}){
+  let signals=evaluate(state,overrides);
+  return (limit,finished)=>{
+   let cycles=0,writes=[];
+   while(cycles<limit&&!finished?.(state,cycles)){
+    const next=commit(state,signals);
+    state=next.state;writes=next.writes;cycles++;
+    signals=evaluate(state,overrides);
+   }
+   return {state,writes,cycles,...signals};
+  };
+ }
+ return {initial,evaluate,tick,clockSequence,incoming,engine:compiled?'WebAssembly':'JavaScript'};
 }
 // Hierarchies become a single deterministic graph. Registers in nested components
 // still share the same clock commit, and combinational cycles cross boundaries.
@@ -251,7 +269,11 @@ function compile(nodes,wires,options={}){
    for(const [id,spec] of boundaries)values[id]=spec.outputs.map(p=>result.values[id+'/'+p.id][0]);
    return {...result,values,inputs:id=>incoming.get(id).map(w=>values[w.from][w.output??0])};
   }
-  return {initial:flat.initial,incoming,evaluate:(state,overrides)=>project(flat.evaluate(state,overrides)),tick:(state,overrides)=>project(flat.tick(state,overrides)),expandedCount:flatNodes.length,engine:flat.engine};
+  const clockSequence=(state,overrides)=>{
+   const run=flat.clockSequence(state,overrides);
+   return (limit,finished)=>project(run(limit,finished));
+  };
+  return {initial:flat.initial,incoming,evaluate:(state,overrides)=>project(flat.evaluate(state,overrides)),tick:(state,overrides)=>project(flat.tick(state,overrides)),clockSequence,expandedCount:flatNodes.length,engine:flat.engine};
  }catch(e){return {error:e.message};}
 }
 function encapsulate(circuit,name){

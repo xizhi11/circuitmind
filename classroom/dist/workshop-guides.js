@@ -1,6 +1,14 @@
 (function(){
 'use strict';
 const guides={
+ 'workshop-ray':{
+  flow:['灯光和高度图','Symphony 汇编','体素步进协处理器','显存与像素探针'],
+  tech:'32×24 个像素分别发出等距视线。CPU 用整数追踪视线穿过的体素，命中后向东或向西检查遮挡。协处理器从 R6、R7、R8 比较到三个格面的距离，通过 IN 返回最早碰到的轴。两个模式运行同一份汇编程序。',
+  ports:['RAM 的 0x1000 接受渲染命令，CPU 写回 0 表示完成。0x2200 起存 16×16 高度与材质字节，高四位为高度，低四位为材质。0x2300 起每种材质有直射和阴影两种 RGB332 颜色。','R6、R7、R8 分别接协处理器 X、Y、Z 输入。平局按 X、Y、Z 的顺序选择，输出码为 0、1、2，接 Symphony ALU 的 IN。','0x5000 起是行优先显存。外存 0x6000 起每像素四字节记录命中坐标、材质、最后一步的步进轴与阴影。'],
+  steps:['先放入参考元件并接好 PC、ROM、寄存器组、ALU、主内存和外存。设成纯 CPU 模式，逐步核对 R1/R2 如何组成显存地址。','打开步进协处理器，检查低八位、三个小于比较器和轴选择。试过相同距离，再把结果接到 ALU 的 IN。','加载参考汇编，切到试玩。选择「对比两种模式」并渲染，核对 768 个像素以及仿真周期。'],
+  check:'西侧灯下，(18,11) 的琥珀信标被观测塔遮住。切换到东侧灯并重新渲染，该像素应该变亮。两种渲染方式在相同灯光下应逐像素一致。',
+  challenge:'把协处理器的 X 和 Z 输入接反，再比较画面。用像素探针找到一个差异，顺着 R6/R7/R8 的连线定位问题。'
+ },
  'workshop-light':{
   intro:'建议先完成选择器、寄存器和计数器实验。打开独立空白画布后，可放入固定接口，也可放入未连线的参考元件并逐条接线。镜面查表、反射和移动模块都能打开内部电路观察。',
   flow:['棋盘位图','镜面查表','异或反射','坐标寄存器','出界与接收锁存'],
@@ -67,7 +75,7 @@ const guides={
   challenge:'修改字节码解释器，让它支持一条减一指令，然后修改虚拟磁盘样例。'
  }
 };
-const originals=Game.levels.filter(l=>l.workshop);
+const originals=Game.levels.filter(l=>l.workshop).sort((a,b)=>Number(!!b.featured)-Number(!!a.featured));
 for(const work of originals){
  const guide=guides[work.id];
  if(!guide)continue;

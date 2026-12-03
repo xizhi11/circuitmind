@@ -369,7 +369,7 @@ async function run(){
    assert(await js("!timer && !studioBusy()"),await js("document.querySelector('#studio-status').textContent"));
   };
   await play('像素飞船着陆器');
-  assert.equal(await js("document.querySelectorAll('#workshop-works .workshop-work').length"),8);
+  assert.equal(await js("document.querySelectorAll('#workshop-works .workshop-work').length"),9);
   assert(await js("!document.querySelector('#studio-panel').hidden && document.querySelector('#studio-screen').width===64"));
   await js("document.querySelector('#studio-next-frame').click()");await waitStudio();
   assert.equal(await js("state.ram[kit.model+8]"),32);
@@ -429,6 +429,25 @@ async function run(){
   };
   await shellCommand('ls');await shellCommand('cat readme.txt');await shellCommand('run count.bin');
   assert.match(await js("document.querySelector('#studio-terminal').textContent"),/Files live on the virtual disk\.[\s\S]*123/);
+  await play('光城显影');
+  assert(await js("document.querySelector('#ray-screen').width===32 && document.querySelector('#ray-screen').height===24"));
+  await js("document.querySelector('#ray-lamp').value='east';document.querySelector('#ray-lamp').dispatchEvent(new Event('change'));document.querySelector('#ray-mode').value='compare';document.querySelector('#ray-mode').dispatchEvent(new Event('change'));document.querySelector('#studio-step').click()");
+  assert(await js("ticks===1 && state.ram[kit.command]===1 && document.querySelector('#ray-lamp').disabled"));
+  await js("document.querySelector('#studio-run').click()");
+  for(let i=0;i<850&&await js("Boolean(timer)");i++)await sleep(100);
+  assert(await js("!timer && !studioBusy()"),await js("document.querySelector('#studio-status').textContent"));
+  assert.match(await js("document.querySelector('#ray-metric').textContent"),/纯 CPU.*协处理器.*逐像素一致/);
+  assert(await js("studio.ray.frames.hardware.cycles<studio.ray.frames.software.cycles && document.querySelector('#ray-progress').value===768"));
+  await js(`(() => {
+   const screen=document.querySelector('#ray-screen'),rect=screen.getBoundingClientRect();
+   screen.dispatchEvent(new MouseEvent('click',{clientX:rect.left+rect.width*18.5/32,clientY:rect.top+rect.height*11.5/24}));
+  })()`);
+  assert.match(await js("document.querySelector('#ray-pixel').textContent"),/琥珀信标.*受到直射光.*显存/);
+  await js("document.querySelector('#workshop-view').click()");
+  assert(await js("document.querySelector('#scene [data-id=ray-axis]') && doc.nodes.find(n=>n.id==='ray-axis').type==='CUSTOM' && document.querySelector('#program').value.includes('coprocessor: IN R12')"));
+  await js("document.querySelector('#workshop-guide').click()");
+  assert.match(await js("document.querySelector('#workshop-guide-content').textContent"),/步进协处理器.*逐像素/s);
+  await js("document.querySelector('#close-workshop-guide').click()");
   await play('光路解谜板');
   assert(await js("!document.querySelector('#light-panel').hidden && document.querySelectorAll('#light-grid button').length===16"));
   await js("for(let i=0;i<2;i++)document.querySelector('#light-step').click()");
